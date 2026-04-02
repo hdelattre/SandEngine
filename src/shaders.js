@@ -66,6 +66,10 @@ uint unpackU16(uvec2 lohi) {
   return lohi.x | (lohi.y << 8u);
 }
 
+uint unpackEnergy(uvec4 e) {
+  return unpackU16(e.rg);
+}
+
 uint latentFusion(uint id) {
   uvec4 t = texelFetch(u_latent, ivec2(int(id), 0), 0);
   return unpackU16(t.rg);
@@ -74,10 +78,6 @@ uint latentFusion(uint id) {
 uint latentVapor(uint id) {
   uvec4 t = texelFetch(u_latent, ivec2(int(id), 0), 0);
   return unpackU16(t.ba);
-}
-
-uint unpackEnergy(uvec4 e) {
-  return unpackU16(e.rg);
 }
 
 uvec4 packEnergy(uint e) {
@@ -134,7 +134,9 @@ void main() {
   bool aIsHere = isA;
 
   if (!inBounds(aC) || !inBounds(bC)) {
-    outState = loadState(c);
+    uvec4 s = loadState(c);
+    s.g = 0u;
+    outState = s;
     outEnergy = loadEnergy(c);
     return;
   }
@@ -143,6 +145,8 @@ void main() {
   uvec4 b = loadState(bC);
   uvec4 aE4 = loadEnergy(aC);
   uvec4 bE4 = loadEnergy(bC);
+  a.g = 0u;
+  b.g = 0u;
 
   uint aId = a.r;
   uint bId = b.r;
@@ -195,9 +199,6 @@ void main() {
     bE -= dE;
     aE = min(65535u, aE + dE);
   }
-
-  a.g = clampU8(int(tempFromEnergy(aId, aE)));
-  b.g = clampU8(int(tempFromEnergy(bId, bE)));
 
   outState = aIsHere ? a : b;
   outEnergy = aIsHere ? packEnergyKeepBA(aE, aBA) : packEnergyKeepBA(bE, bBA);
@@ -259,6 +260,28 @@ uint energyForTemp(uint id, uint temp) {
   return min(65535u, e);
 }
 
+uint tempFromEnergy(uint id, uint e) {
+  uvec4 th0 = loadThermal0(id);
+  uint c = max(1u, th0.r);
+  uint tm = th0.g;
+  uint tb = th0.b;
+  uvec4 lt = texelFetch(u_latent, ivec2(int(id), 0), 0);
+  uint lf = unpackU16(lt.rg);
+  uint lv = unpackU16(lt.ba);
+
+  uint eSolidMax = c * tm;
+  if (e < eSolidMax) return min(255u, e / c);
+  if (lf > 0u && e < (eSolidMax + lf)) return tm;
+
+  uint eLiquidMax = c * tb + lf;
+  if (e < eLiquidMax) return min(255u, (e - lf) / c);
+  if (lv > 0u && e < (eLiquidMax + lv)) return tb;
+
+  uint base = lf + lv;
+  if (e <= base) return 0u;
+  return min(255u, (e - base) / c);
+}
+
 uvec4 packEnergy(uint e) {
   // RG holds the 16-bit thermal energy; BA is reserved for auxiliary per-cell fields.
   return uvec4(e & 255u, (e >> 8u) & 255u, 128u, 128u);
@@ -269,7 +292,7 @@ void main() {
   // Bottom + side walls; top is open.
   bool wall = (u_walls != 0) && ((c.y == 0) || (c.x == 0) || (c.x == (u_size.x - 1)));
   uint id = wall ? P_STONE : P_EMPTY;
-  outState = uvec4(id, u_ambientTemp, 0u, 0u);
+  outState = uvec4(id, 0u, 0u, 0u);
   outEnergy = packEnergy(energyForTemp(id, u_ambientTemp));
 }
 `;
@@ -339,6 +362,7 @@ void main() {
   ivec2 c = ivec2(gl_FragCoord.xy);
   uvec4 cur = texelFetch(u_state, c, 0);
   uvec4 curE = texelFetch(u_energy, c, 0);
+  cur.g = 0u;
 
   bool isWall = (c.y == 0) || (c.x == 0) || (c.x == (u_size.x - 1));
   if (!isWall) {
@@ -348,7 +372,7 @@ void main() {
   }
 
   uint id = (u_walls != 0) ? P_STONE : P_EMPTY;
-  uvec4 s = uvec4(id, u_ambientTemp, 0u, 0u);
+  uvec4 s = uvec4(id, 0u, 0u, 0u);
   outState = s;
   outEnergy = packEnergyKeepBA(energyForTemp(id, u_ambientTemp), curE.ba);
 }
@@ -569,7 +593,6 @@ void applyPhase(inout uvec4 s, inout uint e) {
   }
 
   s.r = id;
-  s.g = temp > 255u ? 255u : temp;
 }
 
 void ensureTempMin(inout uint e, uint id, uint tMin) {
@@ -608,7 +631,8 @@ uvec2 encodeComplex(vec2 z) {
 float hotAt(ivec2 c) {
   if (!inBounds(c)) return 0.0;
   uvec4 s = loadState(c);
-  float t = (float(s.g) - float(u_ambientTemp)) / 128.0;
+  uint e = unpackEnergy(loadEnergy(c));
+  float t = (float(tempFromEnergy(s.r, e)) - float(u_ambientTemp)) / 128.0;
   return clamp(t, 0.0, 1.0);
 }
 
@@ -1468,7 +1492,6 @@ void selfUpdate(ivec2 c, inout uvec4 s, inout uint e, uint salt) {
   s.r = id;
   s.b = data;
   s.a = meta;
-  s.g = tempFromEnergy(id, e);
 }
 
 void main() {
@@ -1482,7 +1505,9 @@ void main() {
   bool aIsHere = isA;
 
   if (!inBounds(aC) || !inBounds(bC)) {
-    outState = loadState(c);
+    uvec4 s = loadState(c);
+    s.g = 0u;
+    outState = s;
     outEnergy = loadEnergy(c);
     return;
   }
@@ -1491,6 +1516,8 @@ void main() {
 	  uvec4 b = loadState(bC);
 		  uvec4 aE4 = loadEnergy(aC);
 		  uvec4 bE4 = loadEnergy(bC);
+	  a.g = 0u;
+	  b.g = 0u;
 		  uvec2 aBA = aE4.ba;
 		  uvec2 bBA = bE4.ba;
 		  uint aE = unpackEnergy(aE4);
@@ -2102,16 +2129,13 @@ void main() {
   b.b = bData;
   a.a = aMeta;
   b.a = bMeta;
-  a.g = tempFromEnergy(aId, aE);
-  b.g = tempFromEnergy(bId, bE);
-
   // Phase changes are energy-driven and happen after chemistry edits.
   applyPhase(a, aE);
   applyPhase(b, bE);
   aId = a.r;
   bId = b.r;
-  aTemp = a.g;
-  bTemp = b.g;
+  aTemp = tempFromEnergy(aId, aE);
+  bTemp = tempFromEnergy(bId, bE);
 
   // Reload props after chemistry changes.
   aP = loadProps(aId);
@@ -2257,8 +2281,8 @@ void main() {
 	    vec2 wa = decodeComplex(aBA);
 	    vec2 wb = decodeComplex(bBA);
 
-	    float hotA = clamp((float(a.g) - float(u_ambientTemp)) / 128.0, 0.0, 1.0);
-	    float hotB = clamp((float(b.g) - float(u_ambientTemp)) / 128.0, 0.0, 1.0);
+	    float hotA = clamp((float(aTemp) - float(u_ambientTemp)) / 128.0, 0.0, 1.0);
+	    float hotB = clamp((float(bTemp) - float(u_ambientTemp)) / 128.0, 0.0, 1.0);
 
 	    // Complex-plane rotation: z *= (1 + i*rot) (small-angle spin, no trig).
 	    float rotA = 0.02 + 0.06 * hotA;
@@ -2310,7 +2334,8 @@ uniform ivec2 u_size;
 uniform ivec2 u_centers[MAX_PAINT_PTS];
 uniform int u_count;
 uniform int u_radius;
-uniform uvec4 u_paint;
+uniform uvec3 u_paintState;
+uniform uint u_paintTemp;
 uniform uint u_seed;
 uniform uint u_tick;
 uniform int u_addMode;
@@ -2372,6 +2397,32 @@ uint energyForTemp(uint id, uint temp) {
   return min(65535u, e);
 }
 
+uint unpackEnergy(uvec4 e) {
+  return unpackU16(e.rg);
+}
+
+uint tempFromEnergy(uint id, uint e) {
+  uvec4 th0 = loadThermal0(id);
+  uint c = max(1u, th0.r);
+  uint tm = th0.g;
+  uint tb = th0.b;
+  uvec4 lt = texelFetch(u_latent, ivec2(int(id), 0), 0);
+  uint lf = unpackU16(lt.rg);
+  uint lv = unpackU16(lt.ba);
+
+  uint eSolidMax = c * tm;
+  if (e < eSolidMax) return min(255u, e / c);
+  if (lf > 0u && e < (eSolidMax + lf)) return tm;
+
+  uint eLiquidMax = c * tb + lf;
+  if (e < eLiquidMax) return min(255u, (e - lf) / c);
+  if (lv > 0u && e < (eLiquidMax + lv)) return tb;
+
+  uint base = lf + lv;
+  if (e <= base) return 0u;
+  return min(255u, (e - base) / c);
+}
+
 uvec4 packEnergy(uint e) {
   return uvec4(e & 255u, (e >> 8u) & 255u, 0u, 0u);
 }
@@ -2407,6 +2458,7 @@ void main() {
   }
   uvec4 cur = texelFetch(u_state, c, 0);
   uvec4 curE = texelFetch(u_energy, c, 0);
+  cur.g = 0u;
 
   if (u_walls != 0 && (c.y == 0 || c.x == 0 || c.x == (u_size.x - 1))) {
     outState = cur;
@@ -2427,34 +2479,41 @@ void main() {
   }
 
   if (hit) {
-    uvec4 s = u_paint;
+    uvec4 s = uvec4(u_paintState.x, 0u, u_paintState.y, u_paintState.z);
+    uint nextTemp = u_paintTemp;
 
     if (u_addMode != 0 && s.r != P_EMPTY) {
       uint curId = cur.r;
       if (curId != P_EMPTY) {
         bool changed = false;
         uvec4 nextCell = cur;
+        uint curTemp = tempFromEnergy(curId, unpackEnergy(curE));
 
         // Meaningful single-cell interactions for "add" mode.
         if (s.r == P_FIRE && (curId == P_PLANT || curId == P_OIL)) {
-          nextCell = uvec4(P_FIRE, max(cur.g, 245u), 80u, 10u);
+          nextCell = uvec4(P_FIRE, 0u, 80u, 10u);
+          nextTemp = max(curTemp, 245u);
           changed = true;
         } else if (s.r == P_WATER && curId == P_DIRT) {
-          nextCell = uvec4(P_MUD, (cur.g + s.g) >> 1, 200u, 0u);
+          nextCell = uvec4(P_MUD, 0u, 200u, 0u);
+          nextTemp = (curTemp + u_paintTemp) >> 1;
           changed = true;
         } else if (s.r == P_WATER && curId == P_FIRE) {
-          nextCell = uvec4(P_SMOKE, min(cur.g, 185u), 90u, 0u);
+          nextCell = uvec4(P_SMOKE, 0u, 90u, 0u);
+          nextTemp = min(curTemp, 185u);
           changed = true;
         } else if (s.r == P_SALT && curId == P_WATER) {
-          nextCell = uvec4(P_BRINE, (cur.g + s.g) >> 1, 120u, 0u);
+          nextCell = uvec4(P_BRINE, 0u, 120u, 0u);
+          nextTemp = (curTemp + u_paintTemp) >> 1;
           changed = true;
         } else if (s.r == P_SPARK && curId == P_WIRE) {
           nextCell.b = min(255u, nextCell.b + 120u);
           nextCell.a = max(nextCell.a, 2u);
+          nextTemp = curTemp;
           changed = true;
         } else if (s.r == P_PLANT && (curId == P_DIRT || curId == P_MUD)) {
           nextCell = s;
-          nextCell.g = (cur.g + s.g) >> 1;
+          nextTemp = (curTemp + u_paintTemp) >> 1;
           if (nextCell.b < 120u) nextCell.b = 120u;
           changed = true;
         } else if ((curId == P_BOT || curId == P_GLIDER) && (s.r != P_BOT && s.r != P_GLIDER)) {
@@ -2496,6 +2555,7 @@ void main() {
           nextCell = cur;
           nextCell.a = 128u | (dir & 3u) | ((drill & 1u) << 2u) | ((movedParity & 1u) << 3u) | ((hand & 1u) << 4u) | ((cd & 3u) << 5u);
           nextCell.b = paintId;
+          nextTemp = curTemp;
           changed = true;
         }
 
@@ -2530,8 +2590,9 @@ void main() {
       if (s.b < 120u) s.b = 120u;
     }
 
+    s.g = 0u;
     outState = s;
-    outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+    outEnergy = packEnergyKeepBA(energyForTemp(s.r, nextTemp), curE.ba);
   }
   else {
     outState = cur;
@@ -2652,27 +2713,27 @@ uvec4 packEnergyKeepBA(uint e, uvec2 ba) {
   return uvec4(e & 255u, (e >> 8u) & 255u, ba.x, ba.y);
 }
 
-uvec4 makeCell(uint id) {
-  uint temp = u_ambientTemp;
+void makeCell(uint id, out uvec4 state, out uint initialTemp) {
+  initialTemp = u_ambientTemp;
   uint data = 0u;
   uint meta = 0u;
   if (id == P_MUD) data = 200u;
   else if (id == P_ACID) data = 180u;
-  else if (id == P_LAVA) temp = 250u;
-  else if (id == P_FIRE) { temp = 245u; data = 80u; }
-  else if (id == P_SMOKE) { temp = 170u; data = 140u; }
-  else if (id == P_STEAM) { temp = 205u; data = 170u; }
+  else if (id == P_LAVA) initialTemp = 250u;
+  else if (id == P_FIRE) { initialTemp = 245u; data = 80u; }
+  else if (id == P_SMOKE) { initialTemp = 170u; data = 140u; }
+  else if (id == P_STEAM) { initialTemp = 205u; data = 170u; }
   else if (id == P_PLANT) { data = 120u; meta = 32u; }
-  else if (id == P_ICE) { temp = 90u; }
+  else if (id == P_ICE) { initialTemp = 90u; }
   else if (id == P_BRINE) { data = 120u; }
-  else if (id == P_SPARK) { temp = 245u; data = 18u; }
+  else if (id == P_SPARK) { initialTemp = 245u; data = 18u; }
   else if (id == P_BATTERY) { data = 255u; }
   else if (id == P_BOT) { data = 0u; meta = 148u; }
   else if (id == P_GLIDER) { data = 0u; meta = 148u; }
   else if (id == P_CIRCUIT_POWER) { data = 15u; }
   else if (id == P_CIRCUIT_NOT) { data = 15u; meta = 1u; }
   else if (id == P_CIRCUIT_CLOCK_E) { data = 15u; meta = 1u; }
-  return uvec4(id, temp, data, meta);
+  state = uvec4(id, 0u, data, meta);
 }
 
 float colorDist(vec3 a, vec3 b) {
@@ -2745,6 +2806,7 @@ void main() {
   ivec2 c = ivec2(gl_FragCoord.xy);
   uvec4 cur = loadState(c);
   uvec4 curE = loadEnergy(c);
+  cur.g = 0u;
 
   // Preserve boundaries (bottom + side walls).
   if (u_walls != 0 && (c.x == 0 || c.x == (u_size.x - 1) || c.y == 0)) {
@@ -2780,9 +2842,11 @@ void main() {
       outState = cur;
       outEnergy = curE;
     } else {
-      uvec4 s = makeCell(P_EMPTY);
+      uvec4 s;
+      uint initialTemp;
+      makeCell(P_EMPTY, s, initialTemp);
       outState = s;
-      outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+      outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
     }
     return;
   }
@@ -2793,9 +2857,11 @@ void main() {
       outState = cur;
       outEnergy = curE;
     } else {
-      uvec4 s = makeCell(P_STONE);
+      uvec4 s;
+      uint initialTemp;
+      makeCell(P_STONE, s, initialTemp);
       outState = s;
-      outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+      outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
     }
     return;
   }
@@ -2836,9 +2902,11 @@ void main() {
         outState = cur;
         outEnergy = curE;
       } else {
-        uvec4 s = makeCell(P_STONE);
+        uvec4 s;
+        uint initialTemp;
+        makeCell(P_STONE, s, initialTemp);
         outState = s;
-        outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+        outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
       }
       return;
     }
@@ -2859,14 +2927,18 @@ void main() {
       outState = cur;
       outEnergy = curE;
     } else {
-      uvec4 s = makeCell(id);
+      uvec4 s;
+      uint initialTemp;
+      makeCell(id, s, initialTemp);
       outState = s;
-      outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+      outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
     }
   } else {
-    uvec4 s = makeCell(id);
+    uvec4 s;
+    uint initialTemp;
+    makeCell(id, s, initialTemp);
     outState = s;
-    outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+    outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
   }
 }
 `;
@@ -2881,6 +2953,8 @@ in vec2 v_uv;
 uniform usampler2D u_state;
 uniform usampler2D u_energy;
 uniform sampler2D u_palette;
+uniform usampler2D u_thermal0;
+uniform usampler2D u_latent;
 uniform ivec2 u_size;
 uniform uint u_ambientTemp;
 uniform vec2 u_camCenter;
@@ -2919,6 +2993,40 @@ vec2 decodeComplex(uvec2 ba) {
 vec2 windAt(ivec2 c) {
   uvec4 e = texelFetch(u_energy, c, 0);
   return decodeComplex(e.ba);
+}
+
+uvec4 loadThermal0(uint id) {
+  return texelFetch(u_thermal0, ivec2(int(id), 0), 0);
+}
+
+uint unpackU16(uvec2 lohi) {
+  return lohi.x | (lohi.y << 8u);
+}
+
+uint unpackEnergy(uvec4 e) {
+  return unpackU16(e.rg);
+}
+
+uint tempFromEnergy(uint id, uint e) {
+  uvec4 th0 = loadThermal0(id);
+  uint c = max(1u, th0.r);
+  uint tm = th0.g;
+  uint tb = th0.b;
+  uvec4 lt = texelFetch(u_latent, ivec2(int(id), 0), 0);
+  uint lf = unpackU16(lt.rg);
+  uint lv = unpackU16(lt.ba);
+
+  uint eSolidMax = c * tm;
+  if (e < eSolidMax) return min(255u, e / c);
+  if (lf > 0u && e < (eSolidMax + lf)) return tm;
+
+  uint eLiquidMax = c * tb + lf;
+  if (e < eLiquidMax) return min(255u, (e - lf) / c);
+  if (lv > 0u && e < (eLiquidMax + lv)) return tb;
+
+  uint base = lf + lv;
+  if (e <= base) return 0u;
+  return min(255u, (e - base) / c);
 }
 
 vec3 windColor(vec2 w) {
@@ -3089,7 +3197,8 @@ void main() {
     ivec2 c = ivec2(floor(p));
     c = clamp(c, ivec2(0), u_size - ivec2(1));
 #if VIEW_MODE == 1
-    uint temp = texelFetch(u_state, c, 0).g;
+    uvec4 s = texelFetch(u_state, c, 0);
+    uint temp = tempFromEnergy(s.r, unpackEnergy(texelFetch(u_energy, c, 0)));
     outColor = vec4(temperatureColor(float(temp) / 255.0), 1.0);
     return;
 #elif VIEW_MODE == 2
@@ -3098,7 +3207,7 @@ void main() {
 #else
     uvec4 s = texelFetch(u_state, c, 0);
     uint id = s.r;
-    uint temp = s.g;
+    uint temp = tempFromEnergy(id, unpackEnergy(texelFetch(u_energy, c, 0)));
     vec3 base = shadeMaterial(id, temp, s.b, s.a);
     base = applyRelief(base, c);
     outColor = vec4(base, 1.0);
@@ -3123,10 +3232,19 @@ void main() {
   uvec4 b = texelFetch(u_state, s10, 0);
   uvec4 c = texelFetch(u_state, s01, 0);
   uvec4 d = texelFetch(u_state, s11, 0);
+  uvec4 ea = texelFetch(u_energy, s00, 0);
+  uvec4 eb = texelFetch(u_energy, s10, 0);
+  uvec4 ec = texelFetch(u_energy, s01, 0);
+  uvec4 ed = texelFetch(u_energy, s11, 0);
 #endif
 
 #if VIEW_MODE == 1
-  float t = (float(a.g) + float(b.g) + float(c.g) + float(d.g)) * 0.25 / 255.0;
+  float t = (
+    float(tempFromEnergy(a.r, unpackEnergy(ea))) +
+    float(tempFromEnergy(b.r, unpackEnergy(eb))) +
+    float(tempFromEnergy(c.r, unpackEnergy(ec))) +
+    float(tempFromEnergy(d.r, unpackEnergy(ed)))
+  ) * 0.25 / 255.0;
   outColor = vec4(temperatureColor(t), 1.0);
   return;
 #endif
@@ -3134,26 +3252,30 @@ void main() {
 #if VIEW_MODE == 0
   vec3 sum = vec3(0.0);
   float wsum = 0.0;
+  uint ta = tempFromEnergy(a.r, unpackEnergy(ea));
+  uint tb = tempFromEnergy(b.r, unpackEnergy(eb));
+  uint tc = tempFromEnergy(c.r, unpackEnergy(ec));
+  uint td = tempFromEnergy(d.r, unpackEnergy(ed));
 
   if (a.r != P_EMPTY) {
-    sum += shadeMaterial(a.r, a.g, a.b, a.a);
+    sum += shadeMaterial(a.r, ta, a.b, a.a);
     wsum += 1.0;
   }
   if (b.r != P_EMPTY) {
-    sum += shadeMaterial(b.r, b.g, b.b, b.a);
+    sum += shadeMaterial(b.r, tb, b.b, b.a);
     wsum += 1.0;
   }
   if (c.r != P_EMPTY) {
-    sum += shadeMaterial(c.r, c.g, c.b, c.a);
+    sum += shadeMaterial(c.r, tc, c.b, c.a);
     wsum += 1.0;
   }
   if (d.r != P_EMPTY) {
-    sum += shadeMaterial(d.r, d.g, d.b, d.a);
+    sum += shadeMaterial(d.r, td, d.b, d.a);
     wsum += 1.0;
   }
 
   if (wsum <= 0.0) {
-    outColor = vec4(shadeMaterial(P_EMPTY, a.g, a.b, 0u), 1.0);
+    outColor = vec4(shadeMaterial(P_EMPTY, ta, a.b, 0u), 1.0);
   } else {
 #if RELIEF_MODE != 0
 #if RELIEF_MODE == 2

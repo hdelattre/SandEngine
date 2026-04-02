@@ -341,28 +341,28 @@ export const DEFAULT_AMBIENT_TEMP = 128;
 /**
  * Defaults when painting/creating particles.
  * @param {ParticleId} id
- * @returns {{temp: number, data: number, flags: number}}
+ * @returns {{initialTemp: number, data: number, flags: number}}
  */
 export function defaultCellForParticle(id) {
   switch (id) {
     case Particle.FIRE:
-      return { temp: 245, data: 80, flags: 0 };
+      return { initialTemp: 245, data: 80, flags: 0 };
     case Particle.SMOKE:
-      return { temp: 170, data: 140, flags: 0 };
+      return { initialTemp: 170, data: 140, flags: 0 };
     case Particle.STEAM:
-      return { temp: 205, data: 170, flags: 0 };
+      return { initialTemp: 205, data: 170, flags: 0 };
     case Particle.LAVA:
-      return { temp: 250, data: 0, flags: 0 };
+      return { initialTemp: 250, data: 0, flags: 0 };
     case Particle.ACID:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 180, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 180, flags: 0 };
     case Particle.ICE:
-      return { temp: 90, data: 0, flags: 0 };
+      return { initialTemp: 90, data: 0, flags: 0 };
     case Particle.BRINE:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 120, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 120, flags: 0 };
     case Particle.SPARK:
-      return { temp: 245, data: 18, flags: 0 };
+      return { initialTemp: 245, data: 18, flags: 0 };
     case Particle.BATTERY:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 255, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 255, flags: 0 };
     case Particle.BOT:
       // `flags` is per-cell metadata in state.a; for Bot it encodes:
       // bits 0..3 dir (0=up,2=up-right,4=right,6=down-right,8=down,10=down-left,12=left,14=up-left; odd values are in-between angles),
@@ -370,45 +370,45 @@ export function defaultCellForParticle(id) {
       // bit7 is a version marker and should be 1.
       // `data` (state.b) is the agent's paint target particle id (0 means paint Air/Empty).
       // Default movedParity=1 so freshly-painted bots can move on tick 0.
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 148 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 148 };
     case Particle.GLIDER:
       // Shares the Bot meta layout (dir/movedParity/etc), but never turns.
       // `data` (state.b) is the agent's paint target particle id (0 means paint Air/Empty).
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 148 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 148 };
     case Particle.WIRE:
       // `flags` is per-cell metadata in state.a; for Wire it encodes an arc cooldown.
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.CIRCUIT_WIRE:
       // `data` stores circuit power (0..15).
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.CIRCUIT_POWER:
       // Constant power source (15).
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 0 };
     case Particle.CIRCUIT_LAMP:
       // `data` is driven by the circuit system (0 or 15 for now).
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.CIRCUIT_NOT:
       // `flags` (state.a) stores direction: 0=N,1=E,2=S,3=W. Default=E.
       // Defaults "on" (unpowered input).
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
     case Particle.CIRCUIT_CLOCK_E:
       // `data` is the output (0 or 15). `flags` (state.a) is a countdown to next toggle.
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
     case Particle.CIRCUIT_TOGGLE_E:
       // `data` is the output (0 or 15). `flags` (state.a) stores internal state bits.
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.MUD:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 200, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 200, flags: 0 };
     case Particle.WATER:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.OIL:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
     case Particle.PLANT:
       // `flags` is per-cell metadata in state.a; for Plant it encodes growth params:
       // bits 0..2 dir, 3..5 gene, 6..7 cooldown. Default gene=4, dir=up.
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 120, flags: 32 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 120, flags: 32 };
     default:
-      return { temp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
   }
 }
 

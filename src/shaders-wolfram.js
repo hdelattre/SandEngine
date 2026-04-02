@@ -120,8 +120,8 @@ uvec4 packEnergyKeepBA(uint e, uvec2 ba) {
   return uvec4(e & 255u, (e >> 8u) & 255u, ba.x, ba.y);
 }
 
-uvec4 makeCell(uint id) {
-  uint temp = u_ambientTemp;
+void makeCell(uint id, out uvec4 state, out uint initialTemp) {
+  initialTemp = u_ambientTemp;
   uint data = 0u;
   uint meta = 0u;
   if (id == P_MUD) data = 200u;
@@ -131,13 +131,13 @@ uvec4 makeCell(uint id) {
   else if (id == P_BATTERY) { data = 255u; }
   else if (id == P_BOT) { meta = 136u; }
   else if (id == P_GLIDER) { meta = 136u; }
-  if (id == P_LAVA) temp = 250u;
-  else if (id == P_FIRE) { temp = max(temp, 245u); data = max(data, 80u); meta = max(meta, 10u); }
-  else if (id == P_SMOKE) { temp = max(temp, 170u); data = max(data, 140u); }
-  else if (id == P_STEAM) { temp = max(temp, 205u); data = max(data, 170u); }
-  else if (id == P_ICE) { temp = min(temp, 90u); }
-  else if (id == P_SPARK) { temp = max(temp, 245u); data = max(data, 18u); }
-  return uvec4(id, temp, data, meta);
+  if (id == P_LAVA) initialTemp = 250u;
+  else if (id == P_FIRE) { initialTemp = max(initialTemp, 245u); data = max(data, 80u); meta = max(meta, 10u); }
+  else if (id == P_SMOKE) { initialTemp = max(initialTemp, 170u); data = max(data, 140u); }
+  else if (id == P_STEAM) { initialTemp = max(initialTemp, 205u); data = max(data, 170u); }
+  else if (id == P_ICE) { initialTemp = min(initialTemp, 90u); }
+  else if (id == P_SPARK) { initialTemp = max(initialTemp, 245u); data = max(data, 18u); }
+  state = uvec4(id, 0u, data, meta);
 }
 
 void main() {
@@ -150,6 +150,7 @@ void main() {
 
   uvec4 cur = texelFetch(u_state, c, 0);
   uvec4 curE = texelFetch(u_energy, c, 0);
+  cur.g = 0u;
 
   if (u_paintId == P_EMPTY) {
     outState = cur;
@@ -180,8 +181,10 @@ void main() {
     return;
   }
 
-  uvec4 s = makeCell(u_paintId);
+  uvec4 s;
+  uint initialTemp;
+  makeCell(u_paintId, s, initialTemp);
   outState = s;
-  outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+  outEnergy = packEnergyKeepBA(energyForTemp(s.r, initialTemp), curE.ba);
 }
 `;

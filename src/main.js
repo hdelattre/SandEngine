@@ -370,7 +370,7 @@ function cancelCopySelection() {
 }
 
 const MAX_PAINT_PTS = 24;
-/** @type {null | {id: number, temp: number, data: number, flags: number}} */
+/** @type {null | {id: number, initialTemp: number, data: number, flags: number}} */
 let paintBatchCell = null;
 let paintBatchRadius = 0;
 let paintBatchAdd = false;
@@ -387,7 +387,7 @@ function flushPaintBatch() {
 /**
  * @param {number} x
  * @param {number} y
- * @param {{id: number, temp: number, data: number, flags: number}} cell
+ * @param {{id: number, initialTemp: number, data: number, flags: number}} cell
  * @param {number} radius
  * @param {{addMode?: boolean} | undefined} [opts]
  */
@@ -396,14 +396,14 @@ function enqueuePaintCircle(x, y, cell, radius, opts) {
   const same =
     paintBatchCell &&
     paintBatchCell.id === (cell.id | 0) &&
-    paintBatchCell.temp === (cell.temp | 0) &&
+    paintBatchCell.initialTemp === (cell.initialTemp | 0) &&
     paintBatchCell.data === (cell.data | 0) &&
     paintBatchCell.flags === (cell.flags | 0) &&
     paintBatchRadius === (radius | 0) &&
     paintBatchAdd === add;
   if (!same || paintBatchCount >= MAX_PAINT_PTS) flushPaintBatch();
   if (!paintBatchCell) {
-    paintBatchCell = { id: cell.id | 0, temp: cell.temp | 0, data: cell.data | 0, flags: cell.flags | 0 };
+    paintBatchCell = { id: cell.id | 0, initialTemp: cell.initialTemp | 0, data: cell.data | 0, flags: cell.flags | 0 };
     paintBatchRadius = radius | 0;
     paintBatchAdd = add;
   }
@@ -775,7 +775,7 @@ function paintAt(x, y, mode, agentDir) {
     flags = (flags & ~3) | (dir & 3);
   }
 
-  const cell = { id, temp: base.temp, data, flags };
+  const cell = { id, initialTemp: base.initialTemp, data, flags };
   if (remainingBudget !== null && !isErase) {
     const result = sim.paintCircle(x, y, cell, radius, { addMode: doAdd, maxChanges: remainingBudget });
     if (!result.applied) {

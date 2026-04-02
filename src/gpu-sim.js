@@ -57,6 +57,8 @@ export class GpuSim {
     this.gl = gl;
     this.canvas = canvas;
     this.particleDefs = particleDefs;
+    this._thermal0Texels = thermal0Texels;
+    this._latentTexels = latentTexels;
 
     this.ambientTemp = DEFAULT_AMBIENT_TEMP;
     this.wallsEnabled = true;
@@ -76,6 +78,7 @@ export class GpuSim {
     this.camZoom = 1.0;
     this.golEnabled = false;
     this.golInterval = 1;
+    this.heatInterval = 2;
     this.caEnabled = false;
     this.caInterval = 1;
     this.caRule = 30;
@@ -565,7 +568,8 @@ export class GpuSim {
         centers: mustGetUniform(gl, program, "u_centers[0]"),
         count: mustGetUniform(gl, program, "u_count"),
         radius: mustGetUniform(gl, program, "u_radius"),
-        paint: mustGetUniform(gl, program, "u_paint"),
+        paintState: mustGetUniform(gl, program, "u_paintState"),
+        paintTemp: mustGetUniform(gl, program, "u_paintTemp"),
         addMode: mustGetUniform(gl, program, "u_addMode"),
         seed: mustGetUniform(gl, program, "u_seed"),
         tick: mustGetUniform(gl, program, "u_tick"),
@@ -685,6 +689,8 @@ export class GpuSim {
         state: getUniform("u_state"),
         energy: getUniform("u_energy"),
         palette: getUniform("u_palette"),
+        thermal0: getUniform("u_thermal0"),
+        latent: getUniform("u_latent"),
         size: getUniform("u_size"),
         ambientTemp: getUniform("u_ambientTemp"),
         camCenter: getUniform("u_camCenter"),
@@ -696,6 +702,8 @@ export class GpuSim {
     if (out.u.state) gl.uniform1i(out.u.state, 0);
     if (out.u.palette) gl.uniform1i(out.u.palette, 1);
     if (out.u.energy) gl.uniform1i(out.u.energy, 2);
+    if (out.u.thermal0) gl.uniform1i(out.u.thermal0, 3);
+    if (out.u.latent) gl.uniform1i(out.u.latent, 4);
 
     return out;
   }
@@ -1017,6 +1025,34 @@ export class GpuSim {
   }
 
   /**
+   * @param {number} id
+   * @param {number} energy
+   * @returns {number}
+   */
+  _tempFromEnergy(id, energy) {
+    const idx = (id & 255) * 4;
+    const thermal0 = this._thermal0Texels;
+    const latent = this._latentTexels;
+    const c = Math.max(1, thermal0[idx + 0] | 0);
+    const tm = thermal0[idx + 1] | 0;
+    const tb = thermal0[idx + 2] | 0;
+    const lf = (latent[idx + 0] | 0) | ((latent[idx + 1] | 0) << 8);
+    const lv = (latent[idx + 2] | 0) | ((latent[idx + 3] | 0) << 8);
+
+    const eSolidMax = c * tm;
+    if (energy < eSolidMax) return Math.min(255, Math.floor(energy / c));
+    if (lf > 0 && energy < eSolidMax + lf) return tm;
+
+    const eLiquidMax = c * tb + lf;
+    if (energy < eLiquidMax) return Math.min(255, Math.floor((energy - lf) / c));
+    if (lv > 0 && energy < eLiquidMax + lv) return tb;
+
+    const base = lf + lv;
+    if (energy <= base) return 0;
+    return Math.min(255, Math.floor((energy - base) / c));
+  }
+
+  /**
    * @param {WebGLProgram} program
    * @param {WebGLFramebuffer | null} fb
    * @param {number} w
@@ -1227,15 +1263,19 @@ export class GpuSim {
    * Runs one simulation tick (multiple disjoint-pair passes).
    */
   step() {
-    // Heat diffusion: run one axis per tick (alternating by tick parity).
-    // This halves the fullscreen heat-pass count while staying unbiased over time.
-    this._beginHeatStep();
-    if ((this.tick & 1) === 0) {
-      this._heatPass(1, 0, 0);
-      this._heatPass(1, 0, 1);
-    } else {
-      this._heatPass(0, 1, 0);
-      this._heatPass(0, 1, 1);
+    // Heat runs on its own cadence so thermal diffusion does not force the same
+    // update rate as matter motion. Axis alternates per heat update, not per base tick.
+    const heatInterval = Math.max(1, this.heatInterval | 0);
+    if (((this.tick >>> 0) % heatInterval) === 0) {
+      const heatPhase = (((this.tick / heatInterval) | 0) & 1) === 0;
+      this._beginHeatStep();
+      if (heatPhase) {
+        this._heatPass(1, 0, 0);
+        this._heatPass(1, 0, 1);
+      } else {
+        this._heatPass(0, 1, 0);
+        this._heatPass(0, 1, 1);
+      }
     }
 
     // Matter passes: gravity (down), then diagonals (order alternates), then horizontal diffusion.
@@ -1298,7 +1338,7 @@ export class GpuSim {
    * Paints a filled circle into the sim grid via a GPU pass.
    * @param {number} x
    * @param {number} y
-   * @param {{id: number, temp: number, data: number, flags: number}} cell
+   * @param {{id: number, initialTemp: number, data: number, flags: number}} cell
    * @param {number} radius
    * @param {{addMode?: boolean, maxChanges?: number} | undefined} [opts]
    * @returns {{applied: boolean, changedCells: number}}
@@ -1310,7 +1350,7 @@ export class GpuSim {
   /**
    * Paints multiple filled circles (same radius + cell) in fewer GPU passes.
    * @param {number[] | Int32Array} centersXY Flat [x0,y0,x1,y1,...]
-   * @param {{id: number, temp: number, data: number, flags: number}} cell
+   * @param {{id: number, initialTemp: number, data: number, flags: number}} cell
    * @param {number} radius
    * @param {{addMode?: boolean, maxChanges?: number} | undefined} [opts]
    * @returns {{applied: boolean, changedCells: number}}
@@ -1346,7 +1386,8 @@ export class GpuSim {
     gl.uniform1i(u.count, n);
     gl.uniform2iv(u.centers, this._paintCenters, 0, n * 2);
     gl.uniform1i(u.radius, radius | 0);
-    gl.uniform4ui(u.paint, cell.id >>> 0, clampByte(cell.temp) >>> 0, clampByte(cell.data) >>> 0, clampByte(cell.flags) >>> 0);
+    gl.uniform3ui(u.paintState, cell.id >>> 0, clampByte(cell.data) >>> 0, clampByte(cell.flags) >>> 0);
+    gl.uniform1ui(u.paintTemp, clampByte(cell.initialTemp) >>> 0);
     gl.uniform1i(u.addMode, addMode ? 1 : 0);
     gl.uniform1i(u.walls, this.wallsEnabled ? 1 : 0);
     gl.uniform1ui(u.seed, this.seed >>> 0);
@@ -1458,16 +1499,12 @@ export class GpuSim {
    * Reads a single cell back to CPU (slow; use for pick tool only).
    * @param {number} x
    * @param {number} y
-   * @returns {{id: number, temp: number, data: number, flags: number}}
+   * @returns {{id: number, data: number, flags: number}}
    */
   readCell(x, y) {
-    const gl = this.gl;
-    const out = new Uint8Array(4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._worldFb[this._front]);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.readPixels(x | 0, y | 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, out);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return { id: out[0], temp: out[1], data: out[2], flags: out[3] };
+    const state = this.readRegion(x, y, 1, 1);
+    const id = state[0] | 0;
+    return { id, data: state[2] | 0, flags: state[3] | 0 };
   }
 
   /**
@@ -1519,6 +1556,12 @@ export class GpuSim {
 
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this._srcEnergyTex());
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this._thermal0Tex);
+
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
 
     this._draw(null, this.canvas.width, this.canvas.height);
   }

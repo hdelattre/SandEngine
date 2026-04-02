@@ -110,7 +110,32 @@ uvec4 packEnergyKeepBA(uint e, uvec2 ba) {
   return uvec4(e & 255u, (e >> 8u) & 255u, ba.x, ba.y);
 }
 
-uvec4 makeCell(uint id, uint temp) {
+uint unpackEnergy(uvec4 e) {
+  return unpackU16(e.rg);
+}
+
+uint tempFromEnergy(uint id, uint e) {
+  uvec4 th0 = loadThermal0(id);
+  uint c = max(1u, th0.r);
+  uint tm = th0.g;
+  uint tb = th0.b;
+  uint lf = latentFusion(id);
+  uint lv = latentVapor(id);
+
+  uint eSolidMax = c * tm;
+  if (e < eSolidMax) return min(255u, e / c);
+  if (lf > 0u && e < (eSolidMax + lf)) return tm;
+
+  uint eLiquidMax = c * tb + lf;
+  if (e < eLiquidMax) return min(255u, (e - lf) / c);
+  if (lv > 0u && e < (eLiquidMax + lv)) return tb;
+
+  uint base = lf + lv;
+  if (e <= base) return 0u;
+  return min(255u, (e - base) / c);
+}
+
+void makeCell(uint id, uint sourceTemp, out uvec4 state, out uint initialTemp) {
   uint data = 0u;
   uint meta = 0u;
   if (id == P_MUD) data = 200u;
@@ -121,13 +146,14 @@ uvec4 makeCell(uint id, uint temp) {
   else if (id == P_BOT) { meta = 148u; }
   else if (id == P_GLIDER) { meta = 148u; }
   // Temperature defaults are neighbor-driven for GoL; keep special-case temps only for lava/fire/smoke/steam/ice/spark.
-  if (id == P_LAVA) temp = 250u;
-  else if (id == P_FIRE) { temp = max(temp, 245u); data = max(data, 80u); meta = max(meta, 10u); }
-  else if (id == P_SMOKE) { temp = max(temp, 170u); data = max(data, 140u); }
-  else if (id == P_STEAM) { temp = max(temp, 205u); data = max(data, 170u); }
-  else if (id == P_ICE) { temp = min(temp, 90u); }
-  else if (id == P_SPARK) { temp = max(temp, 245u); data = max(data, 18u); }
-  return uvec4(id, temp, data, meta);
+  initialTemp = sourceTemp;
+  if (id == P_LAVA) initialTemp = 250u;
+  else if (id == P_FIRE) { initialTemp = max(sourceTemp, 245u); data = max(data, 80u); meta = max(meta, 10u); }
+  else if (id == P_SMOKE) { initialTemp = max(sourceTemp, 170u); data = max(data, 140u); }
+  else if (id == P_STEAM) { initialTemp = max(sourceTemp, 205u); data = max(data, 170u); }
+  else if (id == P_ICE) { initialTemp = min(sourceTemp, 90u); }
+  else if (id == P_SPARK) { initialTemp = max(sourceTemp, 245u); data = max(data, 18u); }
+  state = uvec4(id, 0u, data, meta);
 }
 
 void main() {
@@ -140,6 +166,7 @@ void main() {
 
   uvec4 cur = loadState(c);
   uvec4 curE = texelFetch(u_energy, c, 0);
+  cur.g = 0u;
 
   // Preserve hard boundaries (bottom + side walls).
   if (c.x == 0 || c.x == (u_size.x - 1) || c.y == 0) {
@@ -168,6 +195,14 @@ void main() {
   uvec4 n5 = inBounds(c5) ? loadState(c5) : uvec4(P_EMPTY);
   uvec4 n6 = inBounds(c6) ? loadState(c6) : uvec4(P_EMPTY);
   uvec4 n7 = inBounds(c7) ? loadState(c7) : uvec4(P_EMPTY);
+  uvec4 e0 = inBounds(c0) ? texelFetch(u_energy, c0, 0) : uvec4(0u);
+  uvec4 e1 = inBounds(c1) ? texelFetch(u_energy, c1, 0) : uvec4(0u);
+  uvec4 e2 = inBounds(c2) ? texelFetch(u_energy, c2, 0) : uvec4(0u);
+  uvec4 e3 = inBounds(c3) ? texelFetch(u_energy, c3, 0) : uvec4(0u);
+  uvec4 e4 = inBounds(c4) ? texelFetch(u_energy, c4, 0) : uvec4(0u);
+  uvec4 e5 = inBounds(c5) ? texelFetch(u_energy, c5, 0) : uvec4(0u);
+  uvec4 e6 = inBounds(c6) ? texelFetch(u_energy, c6, 0) : uvec4(0u);
+  uvec4 e7 = inBounds(c7) ? texelFetch(u_energy, c7, 0) : uvec4(0u);
 
   uint cnt = 0u;
   cnt += (n0.r != P_EMPTY) ? 1u : 0u;
@@ -185,28 +220,33 @@ void main() {
       outEnergy = curE;
       return;
     }
-    uvec4 s = uvec4(P_EMPTY, cur.g, 0u, 0u);
+    uint temp = tempFromEnergy(cur.r, unpackEnergy(curE));
+    uvec4 s = uvec4(P_EMPTY, 0u, 0u, 0u);
     outState = s;
-    outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+    outEnergy = packEnergyKeepBA(energyForTemp(s.r, temp), curE.ba);
     return;
   }
 
   if (cnt == 3u) {
     uint k = randByte(uvec2(c), 701u) % 3u;
     uvec4 born = uvec4(P_EMPTY);
-    if (n0.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n0; else k -= 1u; }
-    if (n1.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n1; else k -= 1u; }
-    if (n2.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n2; else k -= 1u; }
-    if (n3.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n3; else k -= 1u; }
-    if (n4.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n4; else k -= 1u; }
-    if (n5.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n5; else k -= 1u; }
-    if (n6.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n6; else k -= 1u; }
-    if (n7.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) born = n7; else k -= 1u; }
+    uvec4 bornE = uvec4(0u);
+    if (n0.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n0; bornE = e0; } else k -= 1u; }
+    if (n1.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n1; bornE = e1; } else k -= 1u; }
+    if (n2.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n2; bornE = e2; } else k -= 1u; }
+    if (n3.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n3; bornE = e3; } else k -= 1u; }
+    if (n4.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n4; bornE = e4; } else k -= 1u; }
+    if (n5.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n5; bornE = e5; } else k -= 1u; }
+    if (n6.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n6; bornE = e6; } else k -= 1u; }
+    if (n7.r != P_EMPTY && born.r == P_EMPTY) { if (k == 0u) { born = n7; bornE = e7; } else k -= 1u; }
 
     // Spawn the chosen neighbor's material, but with clean default metadata for that id.
-    uvec4 s = makeCell(born.r, born.g);
+    uint temp = tempFromEnergy(born.r, unpackEnergy(bornE));
+    uvec4 s;
+    uint nextTemp;
+    makeCell(born.r, temp, s, nextTemp);
     outState = s;
-    outEnergy = packEnergyKeepBA(energyForTemp(s.r, s.g), curE.ba);
+    outEnergy = packEnergyKeepBA(energyForTemp(s.r, nextTemp), curE.ba);
     return;
   }
 

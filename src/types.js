@@ -26,16 +26,26 @@
 /**
  * @typedef {object} CellState
  * @property {ParticleId} id
- * @property {number} temp
  * @property {number} data
  * @property {number} flags
  *
- * `temp`, `data`, `flags` are bytes in the range 0..255.
+ * `data` and `flags` are bytes in the range 0..255.
  *
  * Note: `flags` here is *per-cell metadata* stored in the world texture's A channel.
  * It's distinct from `ParticleDef.flags` (per-particle physical category flags).
  * V1 uses `flags` for per-cell state like Plant growth (direction/gene/cooldown bitpacking)
  * and Wire cooldowns/charge helpers.
+ */
+
+/**
+ * Paint/create payload used when writing cells into the world.
+ * `initialTemp` is only used to seed thermal energy for new cells.
+ *
+ * @typedef {object} PaintCell
+ * @property {ParticleId} id
+ * @property {number} initialTemp
+ * @property {number} data
+ * @property {number} flags
  */
 
 /**
@@ -63,7 +73,7 @@
  * @typedef {object} Brush
  * @property {ParticleId} id
  * @property {number} radius
- * @property {number} temp
+ * @property {number} initialTemp
  * @property {number} strength
  */
 
