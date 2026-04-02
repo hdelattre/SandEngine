@@ -1535,9 +1535,14 @@ function setActiveLevel(levelId) {
   remainingBudget = typeof next.budget === "number" ? next.budget : null;
 
   const isSandbox = next.id === LEVEL_ID.SANDBOX;
+  const isCircuitLevel = next.name.includes("Circuit");
   const canPickParticles = true;
 
   if (!isSandbox && activeTool !== "paint") setTool("paint");
+  if (isCircuitLevel) {
+    brushSize.value = "1";
+    syncRangeReadouts();
+  }
 
   levelSelect.value = next.id;
   particleSelect.disabled = !canPickParticles;
@@ -1566,6 +1571,9 @@ function setActiveLevel(levelId) {
   clearBtn.textContent = isSandbox ? "Clear" : "Restart";
   levelHintEl.textContent = isSandbox ? "" : next.hints.join(" ");
   syncParticleSelectOptions();
+  if (isCircuitLevel && (next.allowedPaintIds ?? []).includes(Particle.CIRCUIT_POWER)) {
+    setSelectedParticle(Particle.CIRCUIT_POWER);
+  }
   buildHotbar();
   resetAutoTuneProbe();
 

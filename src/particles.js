@@ -337,6 +337,7 @@ export function buildPropTexels(defs) {
 }
 
 export const DEFAULT_AMBIENT_TEMP = 128;
+const DEFAULT_CIRCUIT_CLOCK_COUNTDOWN = 5;
 
 /**
  * Defaults when painting/creating particles.
@@ -393,7 +394,8 @@ export function defaultCellForParticle(id) {
       return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
     case Particle.CIRCUIT_CLOCK_E:
       // `data` is the output (0 or 15). `flags` (state.a) is a countdown to next toggle.
-      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: 1 };
+      // Default is intentionally slow enough to watch propagation in demo levels.
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 15, flags: DEFAULT_CIRCUIT_CLOCK_COUNTDOWN };
     case Particle.CIRCUIT_TOGGLE_E:
       // `data` is the output (0 or 15). `flags` (state.a) stores internal state bits.
       return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };

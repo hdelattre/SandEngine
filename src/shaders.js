@@ -792,7 +792,7 @@ void agentPaintCell(uint paintId, out uint id, out uint temp, out uint data, out
   else if (id == P_GLIDER) { meta = 148u; }
   else if (id == P_CIRCUIT_POWER) { data = 15u; }
   else if (id == P_CIRCUIT_NOT) { data = 15u; meta = 1u; }
-  else if (id == P_CIRCUIT_CLOCK_E) { data = 15u; meta = 1u; }
+  else if (id == P_CIRCUIT_CLOCK_E) { data = 15u; meta = 5u; }
   else if (id == P_CIRCUIT_TOGGLE_E) { data = 0u; meta = 0u; }
 
   e = energyForTemp(id, temp);
@@ -994,6 +994,25 @@ uint circuitClamp15(uint p) {
   return min(15u, p);
 }
 
+uint circuitAnalogChargeToPower(uint charge) {
+  return circuitClamp15((charge + 15u) >> 4u);
+}
+
+bool circuitIsAnyId(uint id) {
+  return id == P_CIRCUIT_WIRE ||
+    id == P_CIRCUIT_POWER ||
+    id == P_CIRCUIT_LAMP ||
+    id == P_CIRCUIT_NOT ||
+    id == P_CIRCUIT_CLOCK_E ||
+    id == P_CIRCUIT_TOGGLE_E;
+}
+
+uint circuitElectricalPower(uint id, uint data) {
+  if (!circuitIsAnyId(id)) return 0u;
+  if (id == P_CIRCUIT_POWER) return 15u;
+  return circuitClamp15(data);
+}
+
 bool circuitIsInverterId(uint id) {
   return id == P_CIRCUIT_NOT;
 }
@@ -1029,6 +1048,8 @@ uint circuitPowerFromNeighborToWire(ivec2 deltaToNeighbor, uvec4 n) {
   uint nid = n.r;
   uint ndata = circuitClamp15(n.b);
   if (nid == P_CIRCUIT_POWER) return 15u;
+  if (nid == P_BATTERY || nid == P_SPARK) return 15u;
+  if (nid == P_WIRE) return circuitAnalogChargeToPower(n.b);
   if (nid == P_CIRCUIT_WIRE) return (ndata > 0u) ? (ndata - 1u) : 0u;
   if (circuitIsDirectionalSourceState(n) && circuitOutputsToward(n, -deltaToNeighbor)) return ndata;
   return 0u;
@@ -1038,6 +1059,8 @@ uint circuitPowerFromNeighborToInput(ivec2 deltaToNeighbor, uvec4 n) {
   uint nid = n.r;
   uint ndata = circuitClamp15(n.b);
   if (nid == P_CIRCUIT_POWER) return 15u;
+  if (nid == P_BATTERY || nid == P_SPARK) return 15u;
+  if (nid == P_WIRE) return circuitAnalogChargeToPower(n.b);
   if (nid == P_CIRCUIT_WIRE) return ndata;
   if (circuitIsDirectionalSourceState(n) && circuitOutputsToward(n, -deltaToNeighbor)) return ndata;
   return 0u;
@@ -1448,11 +1471,12 @@ void selfUpdate(ivec2 c, inout uvec4 s, inout uint e, uint salt) {
     data = (inP > 0u) ? 0u : 15u;
     meta = (meta & ~3u) | dir4;
   } else if (id == P_CIRCUIT_CLOCK_E) {
-    // A simple free-running clock: toggles output every meta ticks.
+    // A simple free-running clock with a slightly slower default period so
+    // gates/counters are readable without slowing the sim to a crawl.
     if (meta > 0u) {
       meta -= 1u;
     } else {
-      meta = 1u;
+      meta = 5u;
       data = (data > 0u) ? 0u : 15u;
     }
   } else if (id == P_CIRCUIT_TOGGLE_E) {
@@ -1912,6 +1936,57 @@ void main() {
         bTemp = u_ambientTemp;
         bData = 0u;
         bMeta = 0u;
+      }
+    }
+  }
+
+  // Powered circuit parts can now couple into the analog wire/effects system,
+  // and lit lamps act like small heaters / hot bulbs.
+  {
+    bool orth = (u_dir.x == 0 || u_dir.y == 0);
+    uint aCircuitP = circuitElectricalPower(aId, aData);
+    uint bCircuitP = circuitElectricalPower(bId, bData);
+    uint r = randByte(uvec2(aC), 205u + u_passSalt);
+
+    if (orth && aId == P_WIRE && bCircuitP > 0u) {
+      aData = max(aData, min(255u, 72u + bCircuitP * 10u));
+    } else if (orth && bId == P_WIRE && aCircuitP > 0u) {
+      bData = max(bData, min(255u, 72u + aCircuitP * 10u));
+    }
+
+    if (orth && aId == P_CIRCUIT_LAMP && aCircuitP > 0u) {
+      if (bId == P_WATER || bId == P_BRINE) {
+        addHeat(bE, bId, 3u + (aCircuitP >> 1u));
+        bTemp = tempFromEnergy(bId, bE);
+      } else if (bId == P_ICE) {
+        addHeat(bE, bId, 5u + (aCircuitP >> 1u));
+        bTemp = tempFromEnergy(bId, bE);
+      } else if (hasFlag(bF, FLAG_FLAMMABLE) && aCircuitP >= 12u) {
+        uint chance = 10u + (aCircuitP - 12u) * 10u;
+        if (r < chance) {
+          bId = P_FIRE;
+          ensureTempMin(bE, P_FIRE, T_FIRE);
+          bTemp = tempFromEnergy(P_FIRE, bE);
+          bData = 70u;
+          bMeta = 10u;
+        }
+      }
+    } else if (orth && bId == P_CIRCUIT_LAMP && bCircuitP > 0u) {
+      if (aId == P_WATER || aId == P_BRINE) {
+        addHeat(aE, aId, 3u + (bCircuitP >> 1u));
+        aTemp = tempFromEnergy(aId, aE);
+      } else if (aId == P_ICE) {
+        addHeat(aE, aId, 5u + (bCircuitP >> 1u));
+        aTemp = tempFromEnergy(aId, aE);
+      } else if (hasFlag(aF, FLAG_FLAMMABLE) && bCircuitP >= 12u) {
+        uint chance = 10u + (bCircuitP - 12u) * 10u;
+        if (r < chance) {
+          aId = P_FIRE;
+          ensureTempMin(aE, P_FIRE, T_FIRE);
+          aTemp = tempFromEnergy(P_FIRE, aE);
+          aData = 70u;
+          aMeta = 10u;
+        }
       }
     }
   }
@@ -2732,7 +2807,7 @@ void makeCell(uint id, out uvec4 state, out uint initialTemp) {
   else if (id == P_GLIDER) { data = 0u; meta = 148u; }
   else if (id == P_CIRCUIT_POWER) { data = 15u; }
   else if (id == P_CIRCUIT_NOT) { data = 15u; meta = 1u; }
-  else if (id == P_CIRCUIT_CLOCK_E) { data = 15u; meta = 1u; }
+  else if (id == P_CIRCUIT_CLOCK_E) { data = 15u; meta = 5u; }
   state = uvec4(id, 0u, data, meta);
 }
 
