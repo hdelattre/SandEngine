@@ -1,7 +1,10 @@
 // @ts-check
 
+import { FLOW_FRAG } from "./glsl/flow.js";
+import { Lighting } from "./lighting.js";
+import { copyAttachments } from "./world.js";
 import { DEFAULT_AMBIENT_TEMP } from "./particles.js";
-import { CLEAR_FRAG, FULLSCREEN_VERT, HEAT_FRAG, MATTER_FRAG, PAINT_FRAG, RENDER_FRAG, STAMP_FRAG, WALLS_FRAG } from "./shaders.js";
+import { CLEAR_FRAG, FULLSCREEN_VERT, FIELD_FRAG, MATTER_FRAG, PAINT_FRAG, RENDER_FRAG, STAMP_FRAG, WALLS_FRAG } from "./shaders.js";
 import {
   createFramebufferForTextures,
   createFullscreenVao,
@@ -57,10 +60,14 @@ export class GpuSim {
     this.gl = gl;
     this.canvas = canvas;
     this.particleDefs = particleDefs;
-    this._thermal0Texels = thermal0Texels;
-    this._latentTexels = latentTexels;
-
     this.ambientTemp = DEFAULT_AMBIENT_TEMP;
+    this.lit = false;
+    this.daylight = 1;
+    /** @type {HTMLCanvasElement|null} */
+    this.backdrop = null;
+    /** @type {string|null} */
+    this.board = null;
+    this.lighting = null;
     this.wallsEnabled = true;
     this.openEdgesEnabled = false;
     this.stampHueStrength = 0.25;
@@ -76,9 +83,10 @@ export class GpuSim {
     this.camCenterX = 0.5;
     this.camCenterY = 0.5;
     this.camZoom = 1.0;
+    this.fitX = 1;
+    this.fitY = 1;
     this.golEnabled = false;
     this.golInterval = 1;
-    this.heatInterval = 2;
     this.caEnabled = false;
     this.caInterval = 1;
     this.caRule = 30;
@@ -110,38 +118,19 @@ export class GpuSim {
     this._activeProgram = null;
 
     // Programs.
-    this._heat = {
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOn: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOff: null,
-    };
     this._clear = this._createClearProgram();
-    this._matter = {
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOn_openEdgesOn: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOn_openEdgesOff: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOff_openEdgesOn: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation>}} */
-      wallsOff_openEdgesOff: null,
-    };
+    this._field = this._simulationProgram(FIELD_FRAG);
+    this._matter = this._simulationProgram(MATTER_FRAG);
+    const flow = createProgram(gl,FULLSCREEN_VERT,FLOW_FRAG);
+    this._flow = { program: flow, stride: mustGetUniform(gl,flow,"u_stride"), offset: mustGetUniform(gl,flow,"u_offset") };
+    this._useProgram(flow);
+    gl.uniform1i(mustGetUniform(gl,flow,"u_state"),0);
+    gl.uniform1i(mustGetUniform(gl,flow,"u_energy"),1);
+    gl.uniform1i(mustGetUniform(gl,flow,"u_props"),2);
     this._paint = this._createPaintProgram();
-    this._stamp = this._createStampProgram();
+    this._stamp = null;
     this._walls = this._createWallsProgram();
-    this._render = {
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}} */
-      material_off: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}} */
-      material_edges: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}} */
-      material_dunes: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}} */
-      temperature: null,
-      /** @type {null | {program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}} */
-      wind: null,
-    };
+    this._render = new Map();
 
     // Constant textures.
     this._paletteTex = createRgba8Texture(gl, { width: 256, height: 1, data: paletteTexels });
@@ -157,7 +146,6 @@ export class GpuSim {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    this._imgSize = { width: 0, height: 0 };
 
     this._paintCenters = new Int32Array(24 * 2);
 
@@ -172,38 +160,6 @@ export class GpuSim {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.CULL_FACE);
-  }
-
-  /**
-   * @param {0|1} walls
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  _createHeatProgram(walls) {
-    const gl = this.gl;
-    const frag = walls ? HEAT_FRAG : withGlslDefines(HEAT_FRAG, { WALLS: 0 });
-    const program = createProgram(gl, FULLSCREEN_VERT, frag);
-    const out = {
-      program,
-      u: {
-        state: mustGetUniform(gl, program, "u_state"),
-        energy: mustGetUniform(gl, program, "u_energy"),
-        props: mustGetUniform(gl, program, "u_props"),
-        thermal0: mustGetUniform(gl, program, "u_thermal0"),
-        latent: mustGetUniform(gl, program, "u_latent"),
-        size: mustGetUniform(gl, program, "u_size"),
-        dir: mustGetUniform(gl, program, "u_dir"),
-        parity: mustGetUniform(gl, program, "u_parity"),
-      },
-    };
-
-    this._useProgram(program);
-    gl.uniform1i(out.u.state, 0);
-    gl.uniform1i(out.u.energy, 1);
-    gl.uniform1i(out.u.props, 2);
-    gl.uniform1i(out.u.thermal0, 3);
-    gl.uniform1i(out.u.latent, 4);
-
-    return out;
   }
 
   /**
@@ -232,49 +188,18 @@ export class GpuSim {
     return out;
   }
 
-  /**
-   * @param {0|1} walls
-   * @param {0|1} openEdges
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  _createMatterProgram(walls, openEdges) {
+  /** @param {string} source */
+  _simulationProgram(source) {
     const gl = this.gl;
-    const defs = {
-      WALLS: walls,
-      OPEN_EDGES: openEdges,
-    };
-    const frag = walls && !openEdges ? MATTER_FRAG : withGlslDefines(MATTER_FRAG, defs);
-    const program = createProgram(gl, FULLSCREEN_VERT, frag);
-    const out = {
-      program,
-      u: {
-        state: mustGetUniform(gl, program, "u_state"),
-        energy: mustGetUniform(gl, program, "u_energy"),
-        props: mustGetUniform(gl, program, "u_props"),
-        thermal0: mustGetUniform(gl, program, "u_thermal0"),
-        thermal1: mustGetUniform(gl, program, "u_thermal1"),
-        latent: mustGetUniform(gl, program, "u_latent"),
-        size: mustGetUniform(gl, program, "u_size"),
-        dir: mustGetUniform(gl, program, "u_dir"),
-        parity: mustGetUniform(gl, program, "u_parity"),
-        tick: mustGetUniform(gl, program, "u_tick"),
-        seed: mustGetUniform(gl, program, "u_seed"),
-        selfStep: mustGetUniform(gl, program, "u_selfStep"),
-        doMove: mustGetUniform(gl, program, "u_doMove"),
-        ambientTemp: mustGetUniform(gl, program, "u_ambientTemp"),
-        passSalt: mustGetUniform(gl, program, "u_passSalt"),
-      },
-    };
-
+    const program = createProgram(gl, FULLSCREEN_VERT, source);
     this._useProgram(program);
-    gl.uniform1i(out.u.state, 0);
-    gl.uniform1i(out.u.energy, 1);
-    gl.uniform1i(out.u.props, 2);
-    gl.uniform1i(out.u.thermal0, 3);
-    gl.uniform1i(out.u.thermal1, 4);
-    gl.uniform1i(out.u.latent, 5);
-
-    return out;
+    const samplers = ["state", "energy", "props", "thermal0", "thermal1", "latent"];
+    samplers.forEach((name, unit) => gl.uniform1i(mustGetUniform(gl, program, "u_" + name), unit));
+    const names = ["size", "tick", "seed", "ambientTemp", "walls"];
+    if (source === FIELD_FRAG) names.push("openEdges");
+    else names.push("dir", "parity", "passSalt");
+    const u = Object.fromEntries(names.map(name => [name, mustGetUniform(gl, program, "u_" + name)]));
+    return { program, u };
   }
 
   /**
@@ -568,6 +493,9 @@ export class GpuSim {
         centers: mustGetUniform(gl, program, "u_centers[0]"),
         count: mustGetUniform(gl, program, "u_count"),
         radius: mustGetUniform(gl, program, "u_radius"),
+        shape: mustGetUniform(gl, program, "u_shape"),
+        filter: mustGetUniform(gl, program, "u_filter"),
+        force: mustGetUniform(gl, program, "u_force"),
         paintState: mustGetUniform(gl, program, "u_paintState"),
         paintTemp: mustGetUniform(gl, program, "u_paintTemp"),
         addMode: mustGetUniform(gl, program, "u_addMode"),
@@ -665,18 +593,7 @@ export class GpuSim {
     return out;
   }
 
-  /**
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  /**
-   * @param {0|1|2} reliefMode
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  /**
-   * @param {0|1|2} viewMode 0 material, 1 temperature, 2 wind
-   * @param {0|1|2} reliefMode
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}}
-   */
+  /** @param {number} viewMode @param {number} reliefMode */
   _createRenderProgram(viewMode, reliefMode) {
     const gl = this.gl;
     const defs = { VIEW_MODE: viewMode, RELIEF_MODE: reliefMode };
@@ -695,6 +612,11 @@ export class GpuSim {
         ambientTemp: getUniform("u_ambientTemp"),
         camCenter: getUniform("u_camCenter"),
         camZoom: getUniform("u_camZoom"),
+        sky: getUniform("u_sky"),
+        light: getUniform("u_light"),
+        scenic: getUniform("u_scenic"),
+        day: getUniform("u_day"),
+        time: getUniform("u_time"),
       },
     };
 
@@ -705,46 +627,18 @@ export class GpuSim {
     if (out.u.thermal0) gl.uniform1i(out.u.thermal0, 3);
     if (out.u.latent) gl.uniform1i(out.u.latent, 4);
 
+    if (out.u.light) gl.uniform1i(out.u.light, 5);
+    if (out.u.sky) gl.uniform1i(out.u.sky, 6);
     return out;
   }
 
-  /**
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  _heatProgram() {
-    if (this.wallsEnabled) {
-      return this._heat.wallsOn ?? (this._heat.wallsOn = this._createHeatProgram(1));
-    }
-    return this._heat.wallsOff ?? (this._heat.wallsOff = this._createHeatProgram(0));
-  }
-
-  /**
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation>}}
-   */
-  _matterProgram() {
-    const walls = this.wallsEnabled ? 1 : 0;
-    const openEdges = this.openEdgesEnabled ? 1 : 0;
-    if (walls) {
-      if (openEdges) return this._matter.wallsOn_openEdgesOn ?? (this._matter.wallsOn_openEdgesOn = this._createMatterProgram(1, 1));
-      return this._matter.wallsOn_openEdgesOff ?? (this._matter.wallsOn_openEdgesOff = this._createMatterProgram(1, 0));
-    }
-    if (openEdges) return this._matter.wallsOff_openEdgesOn ?? (this._matter.wallsOff_openEdgesOn = this._createMatterProgram(0, 1));
-    return this._matter.wallsOff_openEdgesOff ?? (this._matter.wallsOff_openEdgesOff = this._createMatterProgram(0, 0));
-  }
-
-  /**
-   * @returns {{program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>}}
-   */
   _renderProgram() {
-    const viewMode = this.viewMode === "temperature" ? 1 : this.viewMode === "wind" ? 2 : 0;
-    const reliefMode = viewMode === 0 ? (this.reliefMode === "dunes" ? 2 : this.reliefMode === "edges" ? 1 : 0) : 0;
-
-    if (viewMode === 1) return this._render.temperature ?? (this._render.temperature = this._createRenderProgram(1, 0));
-    if (viewMode === 2) return this._render.wind ?? (this._render.wind = this._createRenderProgram(2, 0));
-
-    if (reliefMode === 2) return this._render.material_dunes ?? (this._render.material_dunes = this._createRenderProgram(0, 2));
-    if (reliefMode === 1) return this._render.material_edges ?? (this._render.material_edges = this._createRenderProgram(0, 1));
-    return this._render.material_off ?? (this._render.material_off = this._createRenderProgram(0, 0));
+    const mode = this.viewMode === "material" ? (this.lit ? 4 : 0)
+      : this.viewMode === "temperature" ? 1 : this.viewMode === "wind" ? 2 : 3;
+    const relief = this.viewMode === "material" ? (this.reliefMode === "dunes" ? 2 : this.reliefMode === "edges" ? 1 : 0) : 0;
+    const key = mode * 3 + relief;
+    if (!this._render.has(key)) this._render.set(key,this._createRenderProgram(mode,relief));
+    return this._render.get(key);
   }
 
   /**
@@ -802,6 +696,7 @@ export class GpuSim {
    * Clears world to air + boundary stone.
    */
   clear() {
+    this.pristine = true;
     const gl = this.gl;
     this.tick = 0;
     this.caGen = 0;
@@ -896,8 +791,6 @@ export class GpuSim {
    */
   setReliefMode(mode) {
     this.reliefMode = mode;
-    if (this.reliefMode === "edges" && !this._render.material_edges) this._render.material_edges = this._createRenderProgram(0, 1);
-    if (this.reliefMode === "dunes" && !this._render.material_dunes) this._render.material_dunes = this._createRenderProgram(0, 2);
   }
 
   /**
@@ -990,6 +883,7 @@ export class GpuSim {
    * @param {Uint8Array} energy
    */
   _restoreRegion(x, y, w, h, state, energy) {
+    this.pristine = false;
     const gl = this.gl;
     const front = this._front;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -1025,35 +919,6 @@ export class GpuSim {
   }
 
   /**
-   * @param {number} id
-   * @param {number} energy
-   * @returns {number}
-   */
-  _tempFromEnergy(id, energy) {
-    const idx = (id & 255) * 4;
-    const thermal0 = this._thermal0Texels;
-    const latent = this._latentTexels;
-    const c = Math.max(1, thermal0[idx + 0] | 0);
-    const tm = thermal0[idx + 1] | 0;
-    const tb = thermal0[idx + 2] | 0;
-    const lf = (latent[idx + 0] | 0) | ((latent[idx + 1] | 0) << 8);
-    const lv = (latent[idx + 2] | 0) | ((latent[idx + 3] | 0) << 8);
-
-    const eSolidMax = c * tm;
-    if (energy < eSolidMax) return Math.min(255, Math.floor(energy / c));
-    if (lf > 0 && energy < eSolidMax + lf) return tm;
-
-    const eLiquidMax = c * tb + lf;
-    if (energy < eLiquidMax) return Math.min(255, Math.floor((energy - lf) / c));
-    if (lv > 0 && energy < eLiquidMax + lv) return tb;
-
-    const base = lf + lv;
-    if (energy <= base) return 0;
-    return Math.min(255, Math.floor((energy - base) / c));
-  }
-
-  /**
-   * @param {WebGLProgram} program
    * @param {WebGLFramebuffer | null} fb
    * @param {number} w
    * @param {number} h
@@ -1063,7 +928,7 @@ export class GpuSim {
     gl.bindVertexArray(this._vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   /**
@@ -1075,89 +940,35 @@ export class GpuSim {
     this._activeProgram = program;
   }
 
-  _beginHeatStep() {
+  _beginKernel(kernel) {
     const gl = this.gl;
-    const { program, u } = this._heatProgram();
-    this._useProgram(program);
-    gl.uniform2i(u.size, this.width, this.height);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this._propTex);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, this._thermal0Tex);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
-  }
-
-  _beginMatterStep() {
-    const gl = this.gl;
-    const { program, u } = this._matterProgram();
+    const { program, u } = kernel;
     this._useProgram(program);
     gl.uniform2i(u.size, this.width, this.height);
     gl.uniform1ui(u.tick, this.tick >>> 0);
-    gl.uniform1ui(u.seed, this.seed >>> 0);
-    gl.uniform1ui(u.ambientTemp, this.ambientTemp >>> 0);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this._propTex);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, this._thermal0Tex);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, this._thermal1Tex);
-    gl.activeTexture(gl.TEXTURE5);
-    gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
+    gl.uniform1ui(u.seed, this.seed);
+    gl.uniform1ui(u.ambientTemp, this.ambientTemp);
+    gl.uniform1i(u.walls, this.wallsEnabled ? 1 : 0);
+    if (u.openEdges) gl.uniform1i(u.openEdges, this.openEdgesEnabled ? 1 : 0);
   }
 
-  /**
-   * @param {number} dx
-   * @param {number} dy
-   * @param {0|1} parity
-   */
-  _heatPass(dx, dy, parity) {
+  _advance() {
     const gl = this.gl;
-    const { program, u } = this._heatProgram();
-
-    this._useProgram(program);
-    gl.uniform2i(u.dir, dx, dy);
-    gl.uniform1i(u.parity, parity);
-
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this._srcTex());
-
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this._srcEnergyTex());
-
     this._draw(this._dstFb(), this.width, this.height);
     this._swap();
   }
 
-  /**
-   * @param {number} dx
-   * @param {number} dy
-   * @param {0|1} parity
-   * @param {0|1} selfStep
-   * @param {0|1} doMove
-   * @param {number} passSalt
-   */
-  _matterPass(dx, dy, parity, selfStep, doMove, passSalt) {
+  _pair(dx, dy, parity, salt) {
     const gl = this.gl;
-    const { program, u } = this._matterProgram();
-
-    this._useProgram(program);
+    const {u} = this._matter;
     gl.uniform2i(u.dir, dx, dy);
     gl.uniform1i(u.parity, parity);
-    gl.uniform1i(u.selfStep, selfStep);
-    gl.uniform1i(u.doMove, doMove);
-    gl.uniform1ui(u.passSalt, passSalt >>> 0);
-
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this._srcTex());
-
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this._srcEnergyTex());
-
-    this._draw(this._dstFb(), this.width, this.height);
-    this._swap();
+    gl.uniform1ui(u.passSalt, salt);
+    this._advance();
   }
 
   _caUpdatePass() {
@@ -1263,44 +1074,38 @@ export class GpuSim {
    * Runs one simulation tick (multiple disjoint-pair passes).
    */
   step() {
-    // Heat runs on its own cadence so thermal diffusion does not force the same
-    // update rate as matter motion. Axis alternates per heat update, not per base tick.
-    const heatInterval = Math.max(1, this.heatInterval | 0);
-    if (((this.tick >>> 0) % heatInterval) === 0) {
-      const heatPhase = (((this.tick / heatInterval) | 0) & 1) === 0;
-      this._beginHeatStep();
-      if (heatPhase) {
-        this._heatPass(1, 0, 0);
-        this._heatPass(1, 0, 1);
-      } else {
-        this._heatPass(0, 1, 0);
-        this._heatPass(0, 1, 1);
-      }
+    // A freshly cleared world is known to be at rest without a readback.
+    if (this.pristine && !this.caEnabled && !this.golEnabled) {
+      this.tick++;
+      return;
     }
+    this.pristine = false;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this._propTex);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this._thermal0Tex);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this._thermal1Tex);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
+    this._beginKernel(this._field);
+    this._advance();
 
-    // Matter passes: gravity (down), then diagonals (order alternates), then horizontal diffusion.
-    this._beginMatterStep();
-
-    // Single down pass per tick (alternating parity) keeps fall speeds reasonable.
-    // The down pass also performs the per-cell "self tick".
-    const pY = /** @type {0|1} */ (this.tick & 1);
-    // Run a second vertical pass (other parity) with movement disabled so
-    // chemistry like ignition works equally in both directions.
-    this._matterPass(0, -1, /** @type {0|1} */ (1 - pY), 0, 0, 8 + pY);
-    this._matterPass(0, -1, pY, 1, 1, 10 + pY);
-
-    const diagFirstX = (this.tick & 1) === 0 ? -1 : 1;
-    const diagSecondX = -diagFirstX;
-
-    this._matterPass(diagFirstX, -1, 0, 0, 1, 20);
-    this._matterPass(diagFirstX, -1, 1, 0, 1, 21);
-    this._matterPass(diagSecondX, -1, 0, 0, 1, 22);
-    this._matterPass(diagSecondX, -1, 1, 0, 1, 23);
-
-    // One horizontal sweep (both parities) is usually enough to keep liquids/gases
-    // moving laterally without spending four fullscreen passes per tick.
-    this._matterPass(1, 0, 0, 0, 1, 30);
-    this._matterPass(1, 0, 1, 0, 1, 31);
+    // Alternating parity covers both diagonal slopes in two sweeps.
+    // Mix one local sweep with one longer-range leveling sweep.
+    const p = this.tick & 1;
+    const q = (this.tick >> 1) & 1;
+    this._beginKernel(this._matter);
+    this._pair(0, -1, p, 10 + p);
+    this._pair(p ? -1 : 1, -1, q, 20);
+    this._pair(p ? 1 : -1, -1, 1-q, 21);
+    this._pair(1, 0, p, 30);
+    const stride = 3 + ((this.tick * 7) % 10);
+    this._useProgram(this._flow.program);
+    gl.uniform1i(this._flow.stride,stride);
+    gl.uniform1i(this._flow.offset,(this.tick * 13 + (this.tick >> 2)) % (2*stride));
+    this._advance();
 
     if (this.golEnabled && this._gol) {
       const interval = Math.max(1, this.golInterval | 0);
@@ -1340,7 +1145,7 @@ export class GpuSim {
    * @param {number} y
    * @param {{id: number, initialTemp: number, data: number, flags: number}} cell
    * @param {number} radius
-   * @param {{addMode?: boolean, maxChanges?: number} | undefined} [opts]
+   * @param {{addMode?: boolean, maxChanges?: number, shape?:number, filter?:number, force?:number[]} | undefined} [opts]
    * @returns {{applied: boolean, changedCells: number}}
    */
   paintCircle(x, y, cell, radius, opts) {
@@ -1352,7 +1157,7 @@ export class GpuSim {
    * @param {number[] | Int32Array} centersXY Flat [x0,y0,x1,y1,...]
    * @param {{id: number, initialTemp: number, data: number, flags: number}} cell
    * @param {number} radius
-   * @param {{addMode?: boolean, maxChanges?: number} | undefined} [opts]
+   * @param {{addMode?: boolean, maxChanges?: number, shape?:number, filter?:number, force?:number[]} | undefined} [opts]
    * @returns {{applied: boolean, changedCells: number}}
    */
   paintCircles(centersXY, cell, radius, opts) {
@@ -1364,20 +1169,10 @@ export class GpuSim {
     const n = Math.min(maxPts, ((centersXY.length / 2) | 0));
     if (n <= 0) return { applied: true, changedCells: 0 };
 
-    /** @type {{x: number, y: number, w: number, h: number} | null} */
-    let bounds = null;
-    /** @type {Uint8Array | null} */
-    let prevState = null;
-    /** @type {Uint8Array | null} */
-    let prevEnergy = null;
-
-    if (maxChanges !== null) {
-      bounds = this._paintBounds(centersXY, n, radius | 0);
-      if (bounds) {
-        prevState = this.readRegion(bounds.x, bounds.y, bounds.w, bounds.h);
-        prevEnergy = this._readAttachmentRegion(this.gl.COLOR_ATTACHMENT1, bounds.x, bounds.y, bounds.w, bounds.h);
-      }
-    }
+    const bounds = this._paintBounds(centersXY,n,radius);
+    if (!bounds) return { applied: true, changedCells: 0 };
+    const {x,y,w,h} = bounds;
+    const prevState = maxChanges === null ? null : this.readRegion(x,y,w,h);
 
     for (let i = 0; i < n * 2; i++) this._paintCenters[i] = centersXY[i] | 0;
 
@@ -1386,6 +1181,10 @@ export class GpuSim {
     gl.uniform1i(u.count, n);
     gl.uniform2iv(u.centers, this._paintCenters, 0, n * 2);
     gl.uniform1i(u.radius, radius | 0);
+    gl.uniform1i(u.shape, opts?.shape ?? 0);
+    gl.uniform1i(u.filter, opts?.filter ?? -1);
+    if (opts?.force) gl.uniform4iv(u.force, opts.force);
+    else gl.uniform4i(u.force,0,0,0,0);
     gl.uniform3ui(u.paintState, cell.id >>> 0, clampByte(cell.data) >>> 0, clampByte(cell.flags) >>> 0);
     gl.uniform1ui(u.paintTemp, clampByte(cell.initialTemp) >>> 0);
     gl.uniform1i(u.addMode, addMode ? 1 : 0);
@@ -1408,20 +1207,22 @@ export class GpuSim {
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
 
-    this._draw(this._dstFb(), this.width, this.height);
-    this._swap();
-
-    if (maxChanges === null || !bounds || !prevState || !prevEnergy) {
-      return { applied: true, changedCells: 0 };
+    // The unused ping-pong target doubles as a scratch pad. Commit only
+    // the edited rectangle, leaving the rest of the front buffer untouched.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(x,y,w,h);
+    this._draw(this._dstFb(),this.width,this.height);
+    gl.disable(gl.SCISSOR_TEST);
+    let changedCells = 0;
+    if (prevState && maxChanges !== null) {
+      const next = new Uint8Array(w*h*4);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.readPixels(x,y,w,h,gl.RGBA_INTEGER,gl.UNSIGNED_BYTE,next);
+      changedCells = this._countStateChanges(prevState,next);
+      if (changedCells > maxChanges) return { applied: false, changedCells };
     }
-
-    const nextState = this.readRegion(bounds.x, bounds.y, bounds.w, bounds.h);
-    const changedCells = this._countStateChanges(prevState, nextState);
-    if (changedCells > maxChanges) {
-      this._restoreRegion(bounds.x, bounds.y, bounds.w, bounds.h, prevState, prevEnergy);
-      return { applied: false, changedCells };
-    }
-
+    this.pristine = false;
+    copyAttachments(gl,this._dstFb(),this._srcTex(),this._srcEnergyTex(),x,y,w,h);
     return { applied: true, changedCells };
   }
 
@@ -1443,8 +1244,7 @@ export class GpuSim {
     const allowAgents = opts?.allowAgents ?? false;
     const allowCircuits = opts?.allowCircuits ?? false;
 
-    this._imgSize.width = imgWidth | 0;
-    this._imgSize.height = imgHeight | 0;
+    this.pristine = false;
 
     // Upload image to a regular RGBA8 texture (flipped so y=0 is bottom row).
     gl.bindTexture(gl.TEXTURE_2D, this._imgTex);
@@ -1453,10 +1253,10 @@ export class GpuSim {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
 
-    const { program, u } = this._stamp;
+    const { program, u } = this._stamp ??= this._createStampProgram();
     this._useProgram(program);
     gl.uniform2i(u.size, this.width, this.height);
-    gl.uniform2i(u.imgSize, this._imgSize.width, this._imgSize.height);
+    gl.uniform2i(u.imgSize, imgWidth, imgHeight);
     gl.uniform2i(u.origin, originX | 0, originY | 0);
     gl.uniform1ui(u.ambientTemp, this.ambientTemp >>> 0);
     gl.uniform1i(u.edgeStone, edgeStone ? 1 : 0);
@@ -1496,15 +1296,14 @@ export class GpuSim {
   }
 
   /**
-   * Reads a single cell back to CPU (slow; use for pick tool only).
+   * Synchronous read for picking or checking an objective. Use Probe for live inspection.
    * @param {number} x
    * @param {number} y
-   * @returns {{id: number, data: number, flags: number}}
+   * @returns {import("./types.js").CellState}
    */
   readCell(x, y) {
     const state = this.readRegion(x, y, 1, 1);
-    const id = state[0] | 0;
-    return { id, data: state[2] | 0, flags: state[3] | 0 };
+    return { id: state[0], pressure: state[1], data: state[2], flags: state[3] };
   }
 
   /**
@@ -1522,31 +1321,22 @@ export class GpuSim {
     return this._readAttachmentRegion(this.gl.COLOR_ATTACHMENT0, x, y, ww, hh);
   }
 
-  /**
-   * Resize the drawing buffer to match the CSS size.
-   */
-  resizeCanvasToDisplaySize() {
-    const dpr = window.devicePixelRatio || 1;
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(1, Math.round(rect.width));
-    const cssH = Math.max(1, Math.round(rect.height));
-    const w = Math.max(1, Math.round(cssW * dpr));
-    const h = Math.max(1, Math.round(cssH * dpr));
-    if (this.canvas.width !== w || this.canvas.height !== h) {
-      this.canvas.width = w;
-      this.canvas.height = h;
-    }
-  }
-
   render() {
     const gl = this.gl;
+    if (this.viewMode === "material" && this.lit) {
+      if (!this.lighting) this.lighting = new Lighting(this);
+      this.lighting.prepare();
+    }
     const r = this._renderProgram();
     const { program, u } = r;
     this._useProgram(program);
     if (u.size) gl.uniform2i(u.size, this.width, this.height);
     if (u.ambientTemp) gl.uniform1ui(u.ambientTemp, this.ambientTemp >>> 0);
     if (u.camCenter) gl.uniform2f(u.camCenter, this.camCenterX, this.camCenterY);
-    if (u.camZoom) gl.uniform1f(u.camZoom, this.camZoom);
+    if (u.camZoom) gl.uniform2f(u.camZoom, this.camZoom*this.fitX, this.camZoom*this.fitY);
+    if (u.time) gl.uniform1f(u.time, this.tick % 65536);
+    if (u.day) gl.uniform1f(u.day, this.daylight);
+    if (u.scenic) gl.uniform1i(u.scenic, this.backdrop ? 1 : 0);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this._srcTex());

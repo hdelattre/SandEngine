@@ -26,6 +26,7 @@
 /**
  * @typedef {object} CellState
  * @property {ParticleId} id
+ * @property {number} pressure
  * @property {number} data
  * @property {number} flags
  *
@@ -60,7 +61,7 @@
  */
 
 /**
- * @typedef {'material'|'temperature'|'wind'} ViewMode
+ * @typedef {'material'|'temperature'|'wind'|'pressure'} ViewMode
  */
 
 /**
@@ -94,10 +95,9 @@
 /**
  * @typedef {object} StampState
  * @property {HTMLCanvasElement | OffscreenCanvas} base
- * @property {number} srcW
- * @property {number} srcH
- * @property {number} w
- * @property {number} h
+ * @property {number} width
+ * @property {number} height
+ * @property {{width:number,height:number,state:Uint8Array,energy:Uint8Array}|null} cells
  */
 
 export {};

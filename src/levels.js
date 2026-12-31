@@ -1,8 +1,8 @@
 // @ts-check
 
 import { Particle } from "./particles.js";
+import { grid } from "./cells.js";
 
-/** @typedef {import('./types.js').ParticleDef} ParticleDef */
 /** @typedef {import('./types.js').SimSize} SimSize */
 
 export const LEVEL_ID = /** @type {const} */ ({
@@ -29,38 +29,17 @@ export const LEVEL_ID = /** @type {const} */ ({
  * @property {number} seed
  * @property {number[]} allowedPaintIds
  * @property {number | null} budget
- * @property {(radius: number) => number} paintCost
+ * @property {number} brush
+ * @property {number} material
  * @property {LevelGoal | null} goal
  * @property {string[]} hints
- * @property {() => {source: CanvasImageSource, width: number, height: number, originX: number, originY: number}} buildStamp
+ * @property {() => ReturnType<typeof grid>["cells"]} build
  */
 
 /**
- * @param {number} w
- * @param {number} h
- * @returns {HTMLCanvasElement | OffscreenCanvas}
- */
-function makeOffscreenCanvas(w, h) {
-  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
-}
-
-/**
- * @param {[number, number, number]} rgb
- * @returns {string}
- */
-function rgbCss(rgb) {
-  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-}
-
-/**
- * @param {ParticleDef[]} particleDefs
  * @returns {LevelDef[]}
  */
-export function createLevels(particleDefs) {
+export function createLevels() {
   /** @type {LevelDef[]} */
   const levels = [
     {
@@ -70,38 +49,37 @@ export function createLevels(particleDefs) {
       seed: 0,
       allowedPaintIds: Object.values(Particle),
       budget: null,
-      paintCost: () => 0,
+      brush: 6,
+      material: Particle.SAND,
       goal: null,
       hints: [],
-      buildStamp: () => ({ source: makeOffscreenCanvas(1, 1), width: 1, height: 1, originX: 0, originY: 0 }),
+      build: () => grid(1, 1).cells,
     },
-    createCircuitLabLevel(particleDefs),
-    createCircuitForgeLevel(particleDefs),
-    createCircuitCounterLevel(particleDefs),
-    createSteamElevatorLevel(particleDefs),
+    createCircuitLabLevel(),
+    createCircuitForgeLevel(),
+    createCircuitCounterLevel(),
+    createSteamElevatorLevel(),
   ];
 
   return levels;
 }
 
 /**
- * @param {ParticleDef[]} particleDefs
  * @returns {LevelDef}
  */
-function createCircuitLabLevel(particleDefs) {
-  const stone = rgbCss(particleDefs[Particle.STONE].color);
-  const wire = rgbCss(particleDefs[Particle.CIRCUIT_WIRE].color);
-  const power = rgbCss(particleDefs[Particle.CIRCUIT_POWER].color);
-  const lamp = rgbCss(particleDefs[Particle.CIRCUIT_LAMP].color);
-  const not = rgbCss(particleDefs[Particle.CIRCUIT_NOT].color);
-  const battery = rgbCss(particleDefs[Particle.BATTERY].color);
-  const metalWire = rgbCss(particleDefs[Particle.WIRE].color);
-  const water = rgbCss(particleDefs[Particle.WATER].color);
-  const oil = rgbCss(particleDefs[Particle.OIL].color);
-  const ice = rgbCss(particleDefs[Particle.ICE].color);
-  const clock = rgbCss(particleDefs[Particle.CIRCUIT_CLOCK_E].color);
-  const toggle = rgbCss(particleDefs[Particle.CIRCUIT_TOGGLE_E].color);
-  const air = "rgb(255, 255, 255)";
+function createCircuitLabLevel() {
+  const stone = Particle.STONE;
+  const wire = Particle.CIRCUIT_WIRE;
+  const power = Particle.CIRCUIT_POWER;
+  const lamp = Particle.CIRCUIT_LAMP;
+  const not = Particle.CIRCUIT_NOT;
+  const battery = Particle.BATTERY;
+  const metalWire = Particle.WIRE;
+  const water = Particle.WATER;
+  const oil = Particle.OIL;
+  const ice = Particle.ICE;
+  const clock = Particle.CIRCUIT_CLOCK_E;
+  const toggle = Particle.CIRCUIT_TOGGLE_E;
 
   /** @type {SimSize} */
   const size = { width: 256, height: 144 };
@@ -118,6 +96,8 @@ function createCircuitLabLevel(particleDefs) {
       Particle.CIRCUIT_NOT,
       Particle.CIRCUIT_CLOCK_E,
       Particle.CIRCUIT_TOGGLE_E,
+      Particle.RELAY, Particle.THERMOSTAT, Particle.PRESSURE_SENSOR, Particle.WATER_SENSOR,
+      Particle.FAN, Particle.HEATER, Particle.COOLER, Particle.PUMP,
       Particle.WIRE,
       Particle.BATTERY,
       Particle.WATER,
@@ -127,84 +107,19 @@ function createCircuitLabLevel(particleDefs) {
       Particle.STONE,
     ],
     budget: null,
-    paintCost: () => 0,
+    brush: 1,
+    material: Particle.CIRCUIT_POWER,
     goal: null,
     hints: [
-      "Each box is already a complete demo. Bracket sockets are optional inputs: filled means ON, empty means OFF.",
-      "Add or erase Power Sources only in those sockets. You are testing inputs, not filling in missing circuitry.",
-      "Use Dir before placing inverters. Circuit power fades by 1 per wire cell, so double-NOT chains work like simple repeaters.",
+      "Place or erase a power source beside a stone marker to switch an input on or off.",
+      "The input cell sits directly to the right of each vertical marker.",
+      "Press Q to rotate an inverter. Circuit power fades by 1 per wire cell, so double-NOT chains work like simple repeaters.",
       "Top row shows direct wire, inversion, OR merge, and NOR output.",
       "Middle row shows range cutoff, fan-out, NAND, and AND built from simpler parts.",
       "Bottom row shows battery-to-circuit bridging, spark/heat side effects, a ripple counter, and a lamp-heater demo.",
     ],
-    buildStamp: () => {
-      const w = size.width;
-      const h = size.height;
-      const canvas = makeOffscreenCanvas(w, h);
-      // @ts-ignore - OffscreenCanvas/HTMLCanvasElement share getContext at runtime.
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2D canvas unavailable");
-
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = air;
-      ctx.fillRect(0, 0, w, h);
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function fill(color, x0, y0, x1, y1) {
-        ctx.fillStyle = color;
-        const rw = x1 - x0 + 1;
-        const rh = y1 - y0 + 1;
-        const cy = h - 1 - y1;
-        ctx.fillRect(x0, cy, rw, rh);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y
-       */
-      function dot(color, x, y) {
-        fill(color, x, y, x, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} x1
-       * @param {number} y
-       */
-      function hline(color, x0, x1, y) {
-        fill(color, x0, y, x1, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y0
-       * @param {number} y1
-       */
-      function vline(color, x, y0, y1) {
-        fill(color, x, y0, x, y1);
-      }
-
-      /**
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function box(x0, y0, x1, y1) {
-        hline(stone, x0, x1, y0);
-        hline(stone, x0, x1, y1);
-        vline(stone, x0, y0, y1);
-        vline(stone, x1, y0, y1);
-      }
+    build: () => {
+      const { cells, dot, box, hline, vline } = grid(size.width, size.height);
 
       /**
        * @param {number} x0
@@ -234,15 +149,6 @@ function createCircuitLabLevel(particleDefs) {
        */
       function socket(xSocket, ySocket) {
         vline(stone, xSocket - 1, ySocket - 1, ySocket + 1);
-      }
-
-      /**
-       * @param {number} x
-       * @param {number} y
-       */
-      function powerSocket(x, y) {
-        socket(x, y);
-        dot(power, x, y);
       }
 
       // --- Top row (L→R): Wire, NOT, OR, NOR ---
@@ -275,8 +181,8 @@ function createCircuitLabLevel(particleDefs) {
         const x1 = colX1[2];
         const xSocket = centerStart(x0, x1, 12);
         const yMid = y0 + 19;
-        const yA = yMid + 5;
-        const yB = yMid - 5;
+        const yA = yMid + 4;
+        const yB = yMid - 4;
         const xJoin = xSocket + 11;
         socket(xSocket, yA);
         socket(xSocket, yB);
@@ -293,8 +199,8 @@ function createCircuitLabLevel(particleDefs) {
         const x1 = colX1[3];
         const xSocket = centerStart(x0, x1, 13);
         const yMid = y0 + 19;
-        const yA = yMid + 5;
-        const yB = yMid - 5;
+        const yA = yMid + 4;
+        const yB = yMid - 4;
         const xIn = xSocket + 11;
         socket(xSocket, yA);
         socket(xSocket, yB);
@@ -406,6 +312,8 @@ function createCircuitLabLevel(particleDefs) {
         hline(metalWire, xSocket + 7, xSocket + 11, y);
         dot(water, xSocket + 10, y + 1);
         dot(oil, xSocket + 12, y);
+        hline(stone,xSocket+7,xSocket+13,y-1);
+        dot(stone,xSocket+13,y);
       }
 
       {
@@ -435,372 +343,126 @@ function createCircuitLabLevel(particleDefs) {
         socket(xSocket, y);
         hline(wire, xSocket + 1, xLamp - 1, y);
         dot(lamp, xLamp, y);
+        dot(stone, xLamp + 1, y);
         dot(stone, xLamp - 1, y + 1);
         dot(ice, xLamp, y + 1);
         dot(stone, xLamp + 1, y + 1);
       }
 
-      return { source: canvas, width: w, height: h, originX: 0, originY: 0 };
+      return cells;
     },
   };
 }
 
 /**
- * @param {ParticleDef[]} particleDefs
  * @returns {LevelDef}
  */
-function createCircuitForgeLevel(particleDefs) {
-  const stone = rgbCss(particleDefs[Particle.STONE].color);
-  const wire = rgbCss(particleDefs[Particle.CIRCUIT_WIRE].color);
-  const power = rgbCss(particleDefs[Particle.CIRCUIT_POWER].color);
-  const ice = rgbCss(particleDefs[Particle.ICE].color);
-  const air = "rgb(255, 255, 255)";
-
-  /** @type {SimSize} */
-  const size = { width: 256, height: 144 };
-
+function createCircuitForgeLevel() {
+  const size = {width:96, height:54};
   return {
     id: LEVEL_ID.CIRCUIT_FORGE,
     name: "Circuit Forge",
     size,
     seed: 7777,
-    allowedPaintIds: [Particle.CIRCUIT_WIRE, Particle.CIRCUIT_LAMP, Particle.CIRCUIT_NOT, Particle.STONE],
-    budget: 220,
-    paintCost: () => 1,
-    goal: { x: 70, y: 79, wantId: Particle.WATER, stableChecks: 4 },
+    allowedPaintIds: [Particle.CIRCUIT_WIRE, Particle.CIRCUIT_LAMP, Particle.RELAY, Particle.STONE],
+    budget: 80,
+    brush: 1,
+    material: Particle.CIRCUIT_WIRE,
+    goal: { x: 78, y: 26, wantId: Particle.WATER, stableChecks: 4 },
     hints: [
-      "Melt the ice target into water.",
-      "Only the fixed source is live; you cannot paint more power sources here.",
-      "Power fades over distance, so use a double-NOT as a repeater/booster.",
-      "Lit lamps heat adjacent ice and water.",
+      "Melt the ice with a powered lamp. Use repeaters above the three markers to extend the signal.",
+      "Each signal reaches 15 wire cells. Point the repeaters right and put a lamp directly left of the ice.",
     ],
-    buildStamp: () => {
-      const w = size.width;
-      const h = size.height;
-      const canvas = makeOffscreenCanvas(w, h);
-      // @ts-ignore - OffscreenCanvas/HTMLCanvasElement share getContext at runtime.
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2D canvas unavailable");
-
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = air;
-      ctx.fillRect(0, 0, w, h);
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function fill(color, x0, y0, x1, y1) {
-        ctx.fillStyle = color;
-        const rw = x1 - x0 + 1;
-        const rh = y1 - y0 + 1;
-        const cy = h - 1 - y1;
-        ctx.fillRect(x0, cy, rw, rh);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y
-       */
-      function dot(color, x, y) {
-        fill(color, x, y, x, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} x1
-       * @param {number} y
-       */
-      function hline(color, x0, x1, y) {
-        fill(color, x0, y, x1, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y0
-       * @param {number} y1
-       */
-      function vline(color, x, y0, y1) {
-        fill(color, x, y0, x, y1);
-      }
-
-      /**
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function box(x0, y0, x1, y1) {
-        hline(stone, x0, x1, y0);
-        hline(stone, x0, x1, y1);
-        vline(stone, x0, y0, y1);
-        vline(stone, x1, y0, y1);
-      }
-
-      /**
-       * @param {number} xSocket
-       * @param {number} ySocket
-       */
-      function socket(xSocket, ySocket) {
-        vline(stone, xSocket - 1, ySocket - 1, ySocket + 1);
-      }
-
-      box(8, 70, 92, 88);
-      socket(14, 79);
-      dot(power, 14, 79);
-
-      // Visual relay markers at roughly one wire-range apart.
-      vline(stone, 28, 74, 76);
-      vline(stone, 44, 74, 76);
-      vline(stone, 60, 74, 76);
-
-      // Forge block: lamp goes in the left niche, target ice sits in the sealed pocket.
-      fill(stone, 68, 77, 72, 81);
-      dot(air, 69, 79);
-      dot(ice, 70, 79);
-
-      // A short starter run so the puzzle is about relays, not the first click.
-      hline(wire, 15, 19, 79);
-
-      return { source: canvas, width: w, height: h, originX: 0, originY: 0 };
+    build: () => {
+      const {cells,fill,dot,box,hline,vline} = grid(size.width,size.height);
+      box(6,14,89,38);
+      dot(Particle.CIRCUIT_POWER,16,26);
+      hline(Particle.CIRCUIT_WIRE,17,22,26);
+      for(const x of [31,47,63]) vline(Particle.STONE,x,20,22);
+      fill(Particle.STONE,76,24,80,28);
+      hline(Particle.EMPTY,76,77,26);
+      dot(Particle.ICE,78,26);
+      return cells;
     },
   };
 }
 
-/**
- * @param {ParticleDef[]} particleDefs
- * @returns {LevelDef}
- */
-function createCircuitCounterLevel(particleDefs) {
-  const stone = rgbCss(particleDefs[Particle.STONE].color);
-  const wire = rgbCss(particleDefs[Particle.CIRCUIT_WIRE].color);
-  const lamp = rgbCss(particleDefs[Particle.CIRCUIT_LAMP].color);
-  const clock = rgbCss(particleDefs[Particle.CIRCUIT_CLOCK_E].color);
-  const toggle = rgbCss(particleDefs[Particle.CIRCUIT_TOGGLE_E].color);
-  const air = "rgb(255, 255, 255)";
-
-  /** @type {SimSize} */
-  const size = { width: 256, height: 144 };
-
+/** @returns {LevelDef} */
+function createCircuitCounterLevel() {
+  const size = {width:124, height:70};
   return {
     id: LEVEL_ID.CIRCUIT_COUNTER,
     name: "Circuit Counter",
     size,
     seed: 12345,
     allowedPaintIds: [
-      Particle.CIRCUIT_WIRE,
-      Particle.CIRCUIT_POWER,
-      Particle.CIRCUIT_LAMP,
-      Particle.CIRCUIT_NOT,
-      Particle.CIRCUIT_CLOCK_E,
-      Particle.CIRCUIT_TOGGLE_E,
-      Particle.STONE,
+      Particle.CIRCUIT_WIRE, Particle.CIRCUIT_POWER, Particle.CIRCUIT_LAMP, Particle.CIRCUIT_NOT,
+      Particle.CIRCUIT_CLOCK_E, Particle.CIRCUIT_TOGGLE_E, Particle.STONE,
     ],
     budget: null,
-    paintCost: () => 0,
+    brush: 1,
+    material: Particle.CIRCUIT_POWER,
     goal: null,
     hints: [
-      "An 8-bit ripple counter driven by a free-running clock.",
-      "Watch the bits (lamps) toggle; use Play/Pause to inspect propagation.",
-      "Tip: bump sim speed for faster high bits.",
-      "Hotkeys: R wire, L lamp, K clock, Y toggle.",
+      "The clock drives an 8-bit ripple counter. Each toggle halves the frequency. Pause and step to follow a pulse.",
+      "The leftmost lamp tracks the clock. The first bit has a weight of 1 and the last has a weight of 128.",
     ],
-    buildStamp: () => {
-      const w = size.width;
-      const h = size.height;
-      const canvas = makeOffscreenCanvas(w, h);
-      // @ts-ignore - OffscreenCanvas/HTMLCanvasElement share getContext at runtime.
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2D canvas unavailable");
-
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = air;
-      ctx.fillRect(0, 0, w, h);
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function fill(color, x0, y0, x1, y1) {
-        ctx.fillStyle = color;
-        const rw = x1 - x0 + 1;
-        const rh = y1 - y0 + 1;
-        const cy = h - 1 - y1;
-        ctx.fillRect(x0, cy, rw, rh);
+    build: () => {
+      const {cells,dot,box,hline,vline} = grid(size.width,size.height);
+      box(6,13,117,56);
+      dot(Particle.CIRCUIT_CLOCK_E,13,28);
+      dot(Particle.CIRCUIT_WIRE,14,28);
+      dot(Particle.CIRCUIT_LAMP,14,29);
+      for (let i=0; i<8; i++) {
+        const x=15+i*12;
+        dot(Particle.CIRCUIT_TOGGLE_E,x,28);
+        hline(Particle.CIRCUIT_WIRE,x+1,x+11,28);
+        vline(Particle.CIRCUIT_WIRE,x+5,29,36);
+        dot(Particle.CIRCUIT_LAMP,x+5,37);
+        dot(Particle.STONE,x+1,27);
       }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y
-       */
-      function dot(color, x, y) {
-        fill(color, x, y, x, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} x1
-       * @param {number} y
-       */
-      function hline(color, x0, x1, y) {
-        fill(color, x0, y, x1, y);
-      }
-
-      /**
-       * @param {string} color
-       * @param {number} x
-       * @param {number} y0
-       * @param {number} y1
-       */
-      function vline(color, x, y0, y1) {
-        fill(color, x, y0, x, y1);
-      }
-
-      /**
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function box(x0, y0, x1, y1) {
-        hline(stone, x0, x1, y0);
-        hline(stone, x0, x1, y1);
-        vline(stone, x0, y0, y1);
-        vline(stone, x1, y0, y1);
-      }
-
-      // Main panel.
-      box(10, 12, 245, 120);
-
-      // Counter chain: clock -> (wire,toggle)*8
-      const y = 52;
-      const x0 = 22;
-      const bits = 8;
-
-      // Clock drives the first wire cell.
-      dot(clock, x0, y);
-      dot(wire, x0 + 1, y);
-
-      for (let i = 0; i < bits; i++) {
-        const xt = x0 + 2 + i * 2;
-        dot(toggle, xt, y);
-        dot(wire, xt + 1, y);
-        // Bit indicator lamp above the wire (so it doesn't break the chain).
-        dot(lamp, xt + 1, y + 1);
-        // Small tick mark for readability.
-        dot(stone, xt + 1, y - 1);
-      }
-
-      // Clock indicator lamp.
-      dot(lamp, x0 + 1, y + 1);
-
-      // Visual separator between low/high nibble (placed off the chain).
-      dot(stone, x0 + 10, y + 1);
-      dot(stone, x0 + 10, y - 1);
-
-      return { source: canvas, width: w, height: h, originX: 0, originY: 0 };
+      return cells;
     },
   };
 }
 
-/**
- * @param {ParticleDef[]} particleDefs
- * @returns {LevelDef}
- */
-function createSteamElevatorLevel(particleDefs) {
-  const stone = rgbCss(particleDefs[Particle.STONE].color);
-  const water = rgbCss(particleDefs[Particle.WATER].color);
-  const lava = rgbCss(particleDefs[Particle.LAVA].color);
-  const air = "rgb(255, 255, 255)";
-
-  /** @type {SimSize} */
-  const size = { width: 256, height: 144 };
-
+/** @returns {LevelDef} */
+function createSteamElevatorLevel() {
+  const size = {width:112, height:64};
   return {
     id: LEVEL_ID.STEAM_ELEVATOR,
     name: "Steam Elevator",
     size,
     seed: 1337,
     allowedPaintIds: [Particle.STONE],
-    budget: 4200,
-    paintCost: (radius) => Math.max(1, Math.round((radius * radius) / 8)),
-    goal: { x: 228, y: 91, wantId: Particle.WATER, stableChecks: 3 },
-    hints: ["Goal: condense water in the condenser.", "Stone only (erase allowed).", "Tip: patch the riser vent + pipe roof leak (T shows heat)."],
-    buildStamp: () => {
-      const w = size.width;
-      const h = size.height;
-      const canvas = makeOffscreenCanvas(w, h);
-      // @ts-ignore - OffscreenCanvas/HTMLCanvasElement share getContext at runtime.
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2D canvas unavailable");
-
-      ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = air;
-      ctx.fillRect(0, 0, w, h);
-
-      /**
-       * @param {string} color
-       * @param {number} x0
-       * @param {number} y0
-       * @param {number} x1
-       * @param {number} y1
-       */
-      function fill(color, x0, y0, x1, y1) {
-        ctx.fillStyle = color;
-        const rw = x1 - x0 + 1;
-        const rh = y1 - y0 + 1;
-        const cy = h - 1 - y1;
-        ctx.fillRect(x0, cy, rw, rh);
-      }
-
-      // --- Stone structure (draw solid, then carve) ---
-      // Boiler (water) + heater (lava) separated by a 1-tile stone wall.
-      fill(stone, 10, 1, 95, 30);
-      fill(air, 11, 2, 94, 29);
-
-      fill(stone, 95, 1, 120, 30);
-      fill(air, 96, 2, 119, 29);
-
-      // Riser (steam elevator).
-      fill(stone, 40, 30, 60, 120);
-      fill(air, 41, 31, 59, 119);
-      fill(air, 44, 30, 56, 30); // boiler -> riser opening
-
-      // Horizontal pipe to the condenser.
-      fill(stone, 60, 115, 200, 119);
-      fill(air, 61, 116, 199, 118);
-      fill(air, 60, 116, 60, 118); // riser -> pipe opening
-
-      // Condenser: connected high so condensed water can't fall back.
-      fill(stone, 200, 90, 246, 119);
-      fill(air, 201, 91, 245, 118);
-      fill(air, 200, 116, 200, 118); // pipe -> condenser opening
-
-      // Riser vent (seal it).
-      fill(air, 40, 86, 40, 92);
-
-      // Pipe roof leak (seal it).
-      fill(air, 120, 119, 140, 119);
-
-      // --- Fluids ---
-      // Boiler water.
-      fill(water, 11, 2, 94, 10);
-
-      // Lava heat source.
-      fill(lava, 96, 2, 119, 28);
-
-      return { source: canvas, width: w, height: h, originX: 0, originY: 0 };
+    budget: 48,
+    brush: 1,
+    material: Particle.STONE,
+    goal: { x: 74, y: 31, wantId: Particle.WATER, stableChecks: 5 },
+    hints: [
+      "Use stone to seal the chimney and the catch basin. Collect condensed water in the yellow square.",
+      "Close the gap in the roof, then repair the floor below the target. The blue modules at the far end cool steam into water.",
+    ],
+    build: () => {
+      const {cells,dot,fill,box,hline,vline} = grid(size.width,size.height);
+      const {STONE,EMPTY,WATER,HEATER,COOLER,CIRCUIT_POWER,SPRING}=Particle;
+      box(10,5,45,21);
+      fill(WATER,11,8,44,15);
+      hline(CIRCUIT_POWER,11,44,6);
+      hline(HEATER,11,44,7);
+      dot(SPRING,27,8);
+      dot(SPRING,29,8);
+      box(24,21,39,53);
+      hline(EMPTY,25,38,21);
+      box(39,44,65,53);
+      box(65,30,95,53);
+      vline(EMPTY,39,45,52);
+      vline(EMPTY,65,45,52);
+      hline(COOLER,66,94,52);
+      hline(CIRCUIT_POWER,66,94,53);
+      hline(EMPTY,25,43,53);
+      hline(EMPTY,70,85,30);
+      return cells;
     },
   };
 }

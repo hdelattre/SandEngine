@@ -1,279 +1,250 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Sandengine</title>
-    <link rel="stylesheet" href="./styles.css" />
-  </head>
-  <body>
-    <header class="topbar">
-      <div class="topbar__bar" role="toolbar" aria-label="Toolbar">
-        <div class="topbar__left">
-          <span class="status" id="status"></span>
-          <span class="status" id="hintStatus"></span>
-        </div>
-        <div class="topbar__actions">
-          <div class="topbar__row topbar__row--primary" aria-label="Simulation and menu">
-            <button id="settingsBtn" type="button" aria-controls="settingsPanel" aria-expanded="false">Menu</button>
-            <div class="segmented" role="group" aria-label="Simulation">
-              <button id="playPauseBtn" type="button">Pause</button>
-              <button id="stepBtn" type="button">Step</button>
-              <button id="clearBtn" type="button">Clear</button>
-            </div>
-            <div class="segmented" role="group" aria-label="Tool">
-              <button id="toolPaintBtn" type="button" aria-pressed="true">Paint</button>
-              <button id="toolStampBtn" type="button" aria-pressed="false">Stamp</button>
-              <button id="toolCopyBtn" type="button" aria-pressed="false">Copy</button>
-            </div>
-          </div>
-          <div class="topbar__row topbar__row--secondary" aria-label="Tools">
-            <div class="hotbar" role="group" aria-label="Particles">
-              <div id="particleHotbar" class="hotbar__items"></div>
-              <button id="particleMoreBtn" class="hotbar__more" type="button">More</button>
-              <label class="hotbar__toggle" title="Edges → Stone">
-                <input id="pasteEdgeStone" class="toggle toggle--mini" type="checkbox" checked aria-label="Edges to stone" />
-              </label>
-            </div>
-            <label id="brushControl" class="control control--range control--brush">
-              <span>Brush</span>
-              <input id="brushSize" type="range" min="1" max="30" value="8" />
-              <output class="control__value" id="brushSizeValue">8</output>
-            </label>
-            <label id="agentPaintControl" class="control control--select" hidden title="Particle painted by Bots/Gliders (their trail)">
-              <span>Agent paint</span>
-              <select id="agentPaintSelect"></select>
-            </label>
-            <label id="agentDirControl" class="control control--select" hidden title="Starting direction for Bots/Gliders">
-              <span>Dir</span>
-              <select id="agentDirSelect">
-                <option value="auto" selected>Auto</option>
-                <option value="0">↑</option>
-                <option value="2">↗</option>
-                <option value="4">→</option>
-                <option value="6">↘</option>
-                <option value="8">↓</option>
-                <option value="10">↙</option>
-                <option value="12">←</option>
-                <option value="14">↖</option>
-              </select>
-            </label>
-            <label id="circuitDirControl" class="control control--select" hidden title="Direction for circuit inverters">
-              <span>Dir</span>
-              <select id="circuitDirSelect">
-                <option value="0">↑</option>
-                <option value="1" selected>→</option>
-                <option value="2">↓</option>
-                <option value="3">←</option>
-              </select>
-            </label>
-            <label id="agentDrillControl" class="hotbar__toggle" hidden title="Agent drill (move through solids)">
-              <span class="hotbar__tag" aria-hidden="true">⛏️</span>
-              <input id="agentDrill" class="toggle toggle--mini" type="checkbox" aria-label="Agent drill" />
-            </label>
-            <label id="singlePaintControl" class="hotbar__toggle" title="Single placement (disable continuous paint while holding)">
-              <span class="hotbar__tag" aria-hidden="true">1×</span>
-              <input id="singlePaint" class="toggle toggle--mini" type="checkbox" aria-label="Single placement" />
-            </label>
-	            <div id="stampControls" class="stampControls" hidden>
-	              <label class="control control--stampSize">
-	                <span>W</span>
-	                <input id="stampW" type="number" min="1" step="1" inputmode="numeric" />
-	              </label>
-	              <label class="control control--stampSize">
-	                <span>H</span>
-	                <input id="stampH" type="number" min="1" step="1" inputmode="numeric" />
-	              </label>
-	              <label class="stampControls__toggle" title="Lock aspect">
-	                <input id="stampLock" class="toggle toggle--mini" type="checkbox" checked aria-label="Lock aspect" />
-	              </label>
-	              <button id="stampMapBtn" type="button" title="Stamp mapping">Map</button>
-	            </div>
-	          </div>
-	        </div>
-	      </div>
-
-	      <div id="particlePicker" class="modal" role="dialog" aria-modal="true" aria-label="Particle picker" hidden>
-	        <div class="modal__card">
-	          <div class="modal__header">
-	            <input id="particleSearch" class="modal__search" type="search" placeholder="Search particles…" autocomplete="off" />
-	            <button id="particlePickerCloseBtn" type="button">Close</button>
-	          </div>
-	          <div id="particleGrid" class="particleGrid" role="listbox" aria-label="All particles"></div>
-	        </div>
-	      </div>
-
-	      <div id="stampMapModal" class="modal" role="dialog" aria-modal="true" aria-label="Stamp mapping" hidden>
-	        <div class="modal__card">
-	          <div class="modal__header">
-	            <div style="font-weight: 700">Stamp mapping</div>
-	            <button id="stampMapCloseBtn" type="button">Close</button>
-	          </div>
-	          <div class="panelGrid">
-	            <label class="control control--range" title="Prefer natural materials by hue (greens→Plant, blues→Water, yellows→Sand)">
-	              <span>Hue map</span>
-	              <input id="stampHue" type="range" min="0" max="100" step="1" value="25" />
-	              <output class="control__value" id="stampHueValue">25%</output>
-	            </label>
-	            <label class="control control--range" title="Bias toward Plant when color mapping is ambiguous">
-	              <span>Plant bias</span>
-	              <input id="stampBiasPlant" type="range" min="0" max="100" step="1" value="20" />
-	              <output class="control__value" id="stampBiasPlantValue">20%</output>
-	            </label>
-	            <label class="control control--range" title="Bias toward Water when color mapping is ambiguous">
-	              <span>Water bias</span>
-	              <input id="stampBiasWater" type="range" min="0" max="100" step="1" value="10" />
-	              <output class="control__value" id="stampBiasWaterValue">10%</output>
-	            </label>
-	            <label class="control control--range" title="Bias toward Stone when color mapping is ambiguous">
-	              <span>Stone bias</span>
-	              <input id="stampBiasStone" type="range" min="0" max="100" step="1" value="0" />
-	              <output class="control__value" id="stampBiasStoneValue">0%</output>
-	            </label>
-	            <label class="control control--range" title="Add a little dithering before mapping (adds texture / variety)">
-	              <span>Dither</span>
-	              <input id="stampDither" type="range" min="0" max="30" step="1" value="5" />
-	              <output class="control__value" id="stampDitherValue">5%</output>
-	            </label>
-              <label class="control control--toggle" title="Allow Bots/Gliders to be stamped (off by default)">
-                <span>Agents</span>
-                <input id="stampAllowAgents" class="toggle" type="checkbox" />
-              </label>
-              <label class="control control--toggle" title="Allow computational circuits to be stamped (off by default)">
-                <span>Circuits</span>
-                <input id="stampAllowCircuits" class="toggle" type="checkbox" />
-              </label>
-	          </div>
-	        </div>
-	      </div>
-
-	      <div class="topbar__panel" id="settingsPanel" role="region" aria-label="Settings" hidden>
-	        <div class="panelGrid">
-	          <label class="control control--select">
-	            <span>Level</span>
-            <select id="levelSelect"></select>
-          </label>
-          <label class="control control--select">
-            <span>Particle</span>
-            <select id="particleSelect"></select>
-          </label>
-          <input id="stampMode" type="checkbox" hidden />
-          <label class="control control--toggle">
-            <span>Add</span>
-            <input id="addMode" class="toggle" type="checkbox" />
-          </label>
-          <label class="control control--toggle" title="Open edges (particles leaving the world disappear)">
-            <span>Open</span>
-            <input id="openEdges" class="toggle" type="checkbox" checked />
-          </label>
-          <label class="control control--select">
-            <span>Rate</span>
-            <select id="rateMode">
-              <option value="sps" selected>Per second</option>
-              <option value="spf">Per frame</option>
-            </select>
-          </label>
-          <label class="control control--range">
-            <span id="simRateLabel">Steps/sec</span>
-            <input id="simRate" type="range" min="0" max="1000" step="1" value="60" />
-            <output class="control__value" id="simRateValue">60/s (~1.0/f)</output>
-          </label>
-          <label class="control control--range">
-            <span>Zoom</span>
-            <input id="zoom" type="range" min="1" max="8" step="0.1" value="1" />
-            <output class="control__value" id="zoomValue">1×</output>
-          </label>
-          <label class="control control--select">
-            <span>View</span>
-            <select id="viewSelect">
-              <option value="material" selected>Material</option>
-              <option value="temperature">Temperature</option>
-              <option value="wind">Wind</option>
-            </select>
-          </label>
-          <label class="control control--select" title="Relief shading (height-map-like lighting). Dunes is more expensive.">
-            <span>Relief</span>
-            <select id="reliefMode">
-              <option value="off" selected>Off</option>
-              <option value="edges">Edges</option>
-              <option value="dunes">Dunes</option>
-            </select>
-          </label>
-	          <label class="control control--select">
-	            <span>Res</span>
-	            <select id="resSelect"></select>
-	          </label>
-	          <!-- CA rule moved into the Wolfram CA group below -->
-	          <div class="panelGroup panelGroup--gol">
-	            <label class="control control--toggle" title="Run a Game of Life pass every tick">
-	              <span>Game of Life</span>
-              <input id="golMode" class="toggle" type="checkbox" aria-label="Game of Life" />
-            </label>
-            <label id="golRateControl" class="control control--range" title="How often to apply the Game of Life pass">
-              <span>GoL interval</span>
-              <input id="golRate" type="range" min="1" max="32" step="1" value="1" />
-              <output class="control__value" id="golRateValue">every tick</output>
-            </label>
-          </div>
-          <div class="panelGroup panelGroup--ca">
-            <label class="control control--toggle" title="Run a 1D Wolfram cellular automaton emitter">
-              <span>Wolfram CA</span>
-              <input id="caMode" class="toggle" type="checkbox" aria-label="Wolfram cellular automaton" />
-            </label>
-            <label class="control control--range" title="Wolfram rule number (0–255)">
-              <span>CA rule</span>
-              <input id="caRule" type="range" min="0" max="255" step="1" value="30" />
-              <output class="control__value" id="caRuleValue">30</output>
-            </label>
-            <label class="control control--select" title="Particle to emit when the CA bit is 1">
-              <span>CA paint</span>
-              <select id="caPaintSelect"></select>
-            </label>
-            <label class="control control--select" title="Direction to extend generations from the seed">
-              <span>CA direction</span>
-              <select id="caDir">
-                <option value="0">Down</option>
-                <option value="1">Up</option>
-                <option value="2">Left</option>
-                <option value="3">Right</option>
-              </select>
-            </label>
-            <label class="control control--range" title="How often to advance the cellular automaton">
-              <span>CA interval</span>
-              <input id="caInterval" type="range" min="1" max="32" step="1" value="1" />
-              <output class="control__value" id="caIntervalValue">every tick</output>
-            </label>
-          </div>
-        </div>
-        <div class="panelHints" aria-label="Hints">
-          <div class="hint__small" id="levelHint"></div>
-        </div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111319">
+  <title>SandEngine · Falling sand playground</title>
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header>
+    <div class="start">
+      <div class="brand"><img src="./assets/mark.svg" alt="">SandEngine</div>
+      <i class="divider"></i>
+      <button id="worldBtn" data-panel="worlds" aria-haspopup="dialog" data-icon="world" title="Worlds and files"><span id="worldName">Cinder Falls</span><i data-icon="down"></i></button>
+    </div>
+    <div class="transport">
+      <button id="rewind" data-icon="history" title="Rewind"></button>
+      <button id="playPauseBtn" class="accent" data-icon="pause" title="Pause (Space)"></button>
+      <button id="stepBtn" data-icon="step" title="Single step (.)"></button>
+      <i class="divider"></i>
+      <button id="speedBtn" data-panel="speed" title="Simulation speed"><span id="rate">1×</span><i data-icon="down"></i></button>
+    </div>
+    <div class="end">
+      <button id="undo" data-icon="undo" title="Undo (⌘ Z)" disabled></button>
+      <button id="redo" data-icon="redo" title="Redo (⌘ Shift Z)" disabled></button>
+      <i class="divider"></i>
+      <button id="clearBtn" data-icon="trash" title="Clear (C)"><span>Clear</span></button>
+      <button id="save" data-icon="download" title="Save world (⌘ S)"><span>Save</span></button>
+      <i class="divider"></i>
+      <button id="settingsBtn" data-panel="settings" data-icon="settings" title="Settings"></button>
+      <button id="fullscreen" data-icon="fullscreen" title="Fullscreen (F)"></button>
+    </div>
+  </header>
+  <div id="mission" hidden>
+    <button data-icon="help" data-panel="brief" title="Level guide"></button>
+    <span id="levelHint"></span>
+    <strong id="goalStatus"></strong>
+  </div>
+  <dialog id="brief"><h2>Level guide</h2><div id="instructions"></div></dialog>
+  <main id="stage" aria-label="Particle playground">
+    <canvas id="canvas" tabindex="0" aria-label="Simulation. Drag to draw. Right drag to erase. Press ? for controls."></canvas>
+    <canvas id="cursorCanvas" aria-hidden="true"></canvas>
+    <aside id="tools" class="glass" aria-label="Drawing tools"></aside>
+    <div class="view glass">
+      <button data-icon="view" data-panel="views" id="viewBtn" title="View mode (T)"><span id="viewName">Material</span><i data-icon="down"></i></button>
+    </div>
+    <div id="readout" class="glass" hidden></div>
+    <div id="status" class="glass" title="Frames and simulation steps per second"></div>
+    <div class="zoom glass">
+      <button id="zoomOut" data-icon="minus" title="Zoom out"></button>
+      <button id="zoom" title="Reset camera">100%</button>
+      <button id="zoomIn" data-icon="plus" title="Zoom in"></button>
+    </div>
+    <div id="context" class="glass" hidden>
+      <div id="materialOptions" hidden>
+        <button id="turn" data-icon="reset" title="Rotate direction (Q)">East</button>
+        <label id="clockWrap">Period
+          <select id="clockPeriod">
+            <option value="1">4 ticks</option><option value="2">8 ticks</option>
+            <option value="0" selected>12 ticks</option><option value="3">16 ticks</option>
+            <option value="4">32 ticks</option><option value="5">64 ticks</option><option value="6">128 ticks</option>
+          </select>
+        </label>
+        <label id="drainWrap">Drain <select id="drainFilter"></select></label>
+        <label id="intervalWrap">Interval <input type="number" id="sourceInterval" min="1" max="120" value="1"> ticks</label>
+        <label id="trailWrap">Trail <select id="agentPaintSelect"></select></label>
+        <label id="drillWrap"><input id="agentDrill" type="checkbox">Drill</label>
       </div>
-    </header>
-
-    <main class="main">
-      <canvas id="canvas"></canvas>
-      <canvas id="cursorCanvas"></canvas>
-    </main>
-
-    <div id="fatalOverlay" class="fatal" hidden>
-      <div class="fatal__card" role="alert">
-        <h1 id="fatalTitle">Unable to start</h1>
-        <p id="fatalMessage"></p>
-        <p class="fatal__small">This app requires WebGL2. Try enabling hardware acceleration or using a different browser.</p>
+      <div id="stampOptions" hidden>
+        <button id="rotate" title="Rotate (Q)" data-icon="reset"></button>
+        <button id="mirror" title="Mirror" data-icon="mirror"></button>
+        <button id="stampMapBtn" data-panel="mapping" data-icon="image">Image</button>
+        <button id="saveBlueprint" data-icon="plus">Keep</button>
+        <button data-panel="prints" data-icon="grid" title="Blueprints"></button>
+      </div>
+      <div id="forceOptions" hidden>
+        <button data-force="heat">Heat</button><button data-force="cool">Cool</button>
+        <button data-force="wind">Wind</button><button data-force="burst">Pressure</button>
       </div>
     </div>
-
-    <div id="loadingOverlay" class="loading" hidden>
-      <div class="loading__card" role="status" aria-live="polite">
-        <div class="loading__spinner" aria-hidden="true"></div>
-        <div>
-          <div class="loading__title">Loading…</div>
-          <div class="loading__msg" id="loadingMessage">Compiling shaders</div>
-        </div>
+    <div id="timeline" class="glass" hidden>
+      <i data-icon="history"></i>
+      <span id="position"></span><input id="scrub" type="range" aria-label="Rewind snapshot" min="0" max="0" value="0">
+      <button id="resume">Resume here</button>
+      <button id="cancelRewind" data-icon="close" title="Return to latest frame"></button>
+    </div>
+    <output id="hintStatus" class="glass" hidden></output>
+    <div id="loadingOverlay"><img src="./assets/mark.svg" alt=""><span id="loadingMessage">Preparing the world…</span></div>
+    <div id="fatalOverlay" hidden><h1>Unable to start SandEngine</h1><p id="fatalMessage"></p></div>
+  </main>
+  <footer>
+    <div class="rail">
+      <nav id="categories" aria-label="Material groups"></nav>
+      <div id="brushControl">
+        <span id="tip"></span><label for="brushSize">Brush</label>
+        <input type="range" id="brushSize" min="1" max="48" value="6">
+        <output id="brushSizeValue" for="brushSize">6 px</output>
+        <button id="brushBtn" data-panel="brush" data-icon="more" title="Brush options"></button>
       </div>
     </div>
+    <div class="shelf">
+      <div id="particleHotbar" aria-label="Materials"></div>
+      <button id="particleMoreBtn" data-panel="picker" data-icon="grid" title="All materials (/)">All<span> materials</span></button>
+    </div>
+  </footer>
 
-    <script type="module" src="./src/main.js"></script>
-  </body>
+  <dialog id="worlds">
+    <h2>Worlds</h2>
+    <div class="fileRow">
+      <button id="load" data-icon="open">Open file</button>
+      <button id="saveFile" data-icon="download">Save world</button>
+      <button id="blueprintsBtn" data-panel="prints" data-icon="stamp">Blueprints</button>
+    </div>
+    <h3>Sandboxes</h3><div id="sceneList" class="choices"></div>
+    <h3>Generate caverns</h3>
+    <div class="fileRow terrain">
+      <label>Seed <input id="terrainSeed" type="number" min="1" max="999999" value="4207"></label>
+      <button id="roll" data-icon="reset" title="Random seed"></button><button id="generate">Generate</button>
+    </div>
+    <h3>Experiments &amp; challenges</h3><div id="levelList" class="choices"></div>
+    <p>Opening a world replaces this one. Save first to keep your work.</p>
+  </dialog>
+  <dialog id="picker">
+    <h2>Materials</h2>
+    <input type="search" id="particleSearch" placeholder="Find a material or machine…" aria-label="Find a material" autofocus>
+    <div id="particleGrid"></div>
+    <p id="details">Hover over a material to learn how it works.</p>
+  </dialog>
+  <dialog id="views" class="compact">
+    <h2>View</h2>
+    <div id="viewChoices" class="choices">
+      <button data-view="material">Material</button>
+      <button data-view="temperature">Temperature</button>
+      <button data-view="pressure">Pressure</button>
+      <button data-view="wind">Wind</button>
+    </div>
+    <div class="rows">
+      <label>Lighting <input id="lit" type="checkbox" checked></label>
+      <label>Daylight <input id="day" type="range" min="0" max="100" value="100"></label>
+      <label>Sky <input id="sky" type="checkbox" checked></label>
+      <label>Relief <select id="reliefMode"><option value="off">Off</option><option value="edges">Edges</option><option value="dunes">Dunes</option></select></label>
+    </div>
+  </dialog>
+  <dialog id="speed" class="compact">
+    <h2>Speed</h2>
+    <div id="rates" class="choices"></div>
+    <div class="rows">
+      <label>Rate <select id="rateMode"><option value="sps">Steps / second</option><option value="spf">Steps / frame</option></select></label>
+      <label><output id="simRateValue"></output><input id="simRate" type="range" min="1" max="480" value="60"></label>
+      <label>Adaptive rate <input id="adaptive" type="checkbox" checked></label>
+    </div>
+  </dialog>
+  <dialog id="brush" class="compact">
+    <h2>Brush</h2>
+    <div class="rows">
+      <label>Add mode <input id="addMode" type="checkbox"></label>
+      <label>Single placement <input id="singlePaint" type="checkbox"></label>
+      <label>Replace only <select id="filter"></select></label>
+    </div>
+    <p>Add mode fills empty space and allows materials to react on contact. Right-drag to erase.</p>
+  </dialog>
+  <dialog id="settings">
+    <h2>Settings</h2>
+    <div class="rows">
+      <label>World size <select id="resSelect"></select></label>
+      <label>Open edges <input id="openEdges" type="checkbox"></label>
+      <label>Simulation sounds <input id="sound" type="checkbox"></label>
+      <label>Performance stats <input id="showStats" type="checkbox" checked></label>
+      <label>Grid at high zoom <input id="grid" type="checkbox" checked></label>
+    </div>
+    <p>Changing the world size starts an empty sandbox.</p>
+    <details>
+      <summary>Cellular automata</summary>
+      <div class="rows">
+        <label>Game of Life <input id="golMode" type="checkbox"></label>
+        <label>Life interval <input id="golRate" type="number" min="1" max="32" value="1"></label>
+        <label>Wolfram emitter <input id="caMode" type="checkbox"></label>
+        <label>Rule <input id="caRule" type="number" min="0" max="255" value="30"></label>
+        <label>Emitter material <select id="caPaintSelect"></select></label>
+        <label>Direction <select id="caDir"><option value="0">Down</option><option value="1">Up</option><option value="2">Left</option><option value="3">Right</option></select></label>
+        <label>Emitter interval <input id="caInterval" type="number" min="1" max="32" value="1"></label>
+        <button id="placeSeed">Place emitter on canvas</button>
+      </div>
+    </details>
+    <div class="fileRow">
+      <button data-panel="help" data-icon="help">Controls</button>
+      <button id="restart" data-icon="reset">Restart scene</button>
+      <button id="focus" data-icon="fullscreen">Hide UI</button>
+    </div>
+    <p id="statsInfo"></p>
+  </dialog>
+  <dialog id="prints">
+    <h2>Blueprints</h2>
+    <p>Drag a selection with Copy to capture every cell, including its temperature and charge. Keep up to eight selections during this session.</p>
+    <div class="fileRow">
+      <button id="newCopy" data-icon="copy">Copy region</button>
+      <button id="newImage" data-icon="image">Import image</button>
+    </div>
+    <h3>Machines</h3>
+    <div id="templates"></div>
+    <p id="blueprintHint">Pick a design, then click to stamp it. Use Q to rotate.</p>
+    <h3 id="kept" hidden>Kept in this session</h3>
+    <div id="library"></div>
+    <p>You can also paste an image or drop it onto the canvas.</p>
+  </dialog>
+  <dialog id="mapping">
+    <h2>Image stamp</h2>
+    <div class="rows">
+      <label>Width <input id="stampW" type="number" min="1"></label>
+      <label>Height <input id="stampH" type="number" min="1"></label>
+      <label>Lock proportions <input id="stampLock" type="checkbox" checked></label>
+      <label>Edges to stone <input id="edgeStone" type="checkbox" checked></label>
+      <label>Map hue <input id="stampHue" type="range" min="0" max="100" value="25"></label>
+      <label>Plant bias <input id="stampBiasPlant" type="range" min="0" max="100" value="20"></label>
+      <label>Water bias <input id="stampBiasWater" type="range" min="0" max="100" value="10"></label>
+      <label>Stone bias <input id="stampBiasStone" type="range" min="0" max="100" value="0"></label>
+      <label>Dither <input id="stampDither" type="range" min="0" max="30" value="5"></label>
+      <label>Allow agents <input id="allowAgents" type="checkbox"></label>
+      <label>Allow circuits <input id="allowCircuits" type="checkbox"></label>
+    </div>
+  </dialog>
+  <dialog id="help">
+    <h2>Controls</h2>
+    <dl>
+      <dt>Draw / erase</dt><dd>Drag / right drag</dd>
+      <dt>Pick material</dt><dd>Alt + click</dd>
+      <dt>Brush size</dt><dd>[ &nbsp; ]</dd>
+      <dt>Pan / zoom</dt><dd>Middle drag / scroll</dd>
+      <dt>Find materials</dt><dd>/</dd>
+      <dt>Play / single step</dt><dd>Space &nbsp; .</dd>
+      <dt>Undo / redo</dt><dd>⌘ Z &nbsp; ⌘ Shift Z</dd>
+      <dt>Copy region / paste image</dt><dd>X &nbsp; ⌘ V</dd>
+      <dt>Rotate</dt><dd>Q</dd>
+      <dt>Cycle views</dt><dd>T</dd>
+      <dt>Clear / add mode</dt><dd>C &nbsp; A</dd>
+      <dt>Hide controls / fullscreen</dt><dd>H &nbsp; F</dd>
+      <dt>Exit a tool</dt><dd>Esc</dd>
+      <dt>Show this help</dt><dd>?</dd>
+    </dl>
+    <p>Ctrl also works in place of ⌘. Use two fingers to pan and pinch to zoom.</p>
+    <p>Original SandEngine by Hunter Delattre. Built with WebGL2.</p>
+  </dialog>
+  <input id="fileInput" type="file" accept=".sand" hidden>
+  <input id="imageInput" type="file" accept="image/*" hidden>
+  <button id="exitFocus" data-icon="fullscreen" hidden title="Show controls (H)"></button>
+  <script type="module" src="./src/main.js"></script>
+</body>
 </html>

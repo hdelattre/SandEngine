@@ -31,6 +31,24 @@ export const Particle = /** @type {const} */ ({
   CIRCUIT_NOT: 24,
   CIRCUIT_CLOCK_E: 28,
   CIRCUIT_TOGGLE_E: 29,
+  RELAY: 30,
+  THERMOSTAT: 31,
+  PRESSURE_SENSOR: 32,
+  WATER_SENSOR: 33,
+  FAN: 34,
+  HEATER: 35,
+  COOLER: 36,
+  PUMP: 37,
+  GLASS: 38,
+  WOOD: 39,
+  POWDER: 40,
+  SPRING: 41,
+  DRAIN: 42,
+  VENT: 43,
+  GRAVEL: 44,
+  BASALT: 45,
+  MOSS: 46,
+  CRYSTAL: 47,
 });
 
 export const ParticleFlag = /** @type {const} */ ({
@@ -277,7 +295,7 @@ export function createParticleDefs() {
     flags: ParticleFlag.IMMOVABLE,
   });
   defs[Particle.CIRCUIT_CLOCK_E] = makeDef(Particle.CIRCUIT_CLOCK_E, {
-    name: "Clock (E)",
+    name: "Clock",
     color: [92, 140, 255],
     density: 255,
     conductivity: 220,
@@ -285,7 +303,7 @@ export function createParticleDefs() {
     flags: ParticleFlag.IMMOVABLE,
   });
   defs[Particle.CIRCUIT_TOGGLE_E] = makeDef(Particle.CIRCUIT_TOGGLE_E, {
-    name: "Toggle (E)",
+    name: "Toggle",
     color: [120, 196, 92],
     density: 255,
     conductivity: 220,
@@ -293,6 +311,31 @@ export function createParticleDefs() {
     flags: ParticleFlag.IMMOVABLE,
   });
 
+  // Machines occupy a cell. The lower two flag bits select the output side.
+  const fixed = (id, name, color, conductivity = 80, flags = 0) => {
+    defs[id] = makeDef(id, { name, color, density: 255, conductivity,
+      mobility: 0, flags: ParticleFlag.IMMOVABLE | flags });
+  };
+  fixed(Particle.RELAY, "Repeater", [241, 144, 54]);
+  fixed(Particle.THERMOSTAT, "Heat sensor", [226, 98, 129]);
+  fixed(Particle.PRESSURE_SENSOR, "Pressure sensor", [184, 135, 238]);
+  fixed(Particle.WATER_SENSOR, "Liquid sensor", [54, 174, 204]);
+  fixed(Particle.FAN, "Fan", [92, 207, 179]);
+  fixed(Particle.HEATER, "Heater", [241, 92, 48], 200);
+  fixed(Particle.COOLER, "Cooler", [95, 207, 247], 200);
+  fixed(Particle.PUMP, "Pump", [73, 158, 148]);
+  fixed(Particle.GLASS, "Glass", [133, 178, 192], 42);
+  fixed(Particle.WOOD, "Wood", [157, 95, 54], 37, ParticleFlag.FLAMMABLE);
+  fixed(Particle.SPRING, "Spring", [71, 151, 245]);
+  fixed(Particle.DRAIN, "Drain", [135, 109, 171]);
+  fixed(Particle.VENT, "Magma vent", [232, 69, 30], 225);
+  fixed(Particle.MOSS, "Moss", [84, 174, 93], 42, ParticleFlag.FLAMMABLE);
+  fixed(Particle.CRYSTAL, "Crystal", [79, 235, 201], 95);
+  fixed(Particle.BASALT, "Basalt", [57, 58, 75], 110);
+  defs[Particle.POWDER] = makeDef(Particle.POWDER, { name: "Flash powder", color: [185, 145, 172],
+    density: 209, conductivity: 65, mobility: 253, flags: ParticleFlag.POWDER });
+  defs[Particle.GRAVEL] = makeDef(Particle.GRAVEL, { name: "Gravel", color: [137, 128, 122],
+    density: 243, conductivity: 135, mobility: 242, flags: ParticleFlag.POWDER });
   return defs;
 }
 
@@ -337,7 +380,7 @@ export function buildPropTexels(defs) {
 }
 
 export const DEFAULT_AMBIENT_TEMP = 128;
-const DEFAULT_CIRCUIT_CLOCK_COUNTDOWN = 5;
+export const DEFAULT_CIRCUIT_CLOCK_COUNTDOWN = 5;
 
 /**
  * Defaults when painting/creating particles.
@@ -351,7 +394,7 @@ export function defaultCellForParticle(id) {
     case Particle.SMOKE:
       return { initialTemp: 170, data: 140, flags: 0 };
     case Particle.STEAM:
-      return { initialTemp: 205, data: 170, flags: 0 };
+      return { initialTemp: 232, data: 170, flags: 0 };
     case Particle.LAVA:
       return { initialTemp: 250, data: 0, flags: 0 };
     case Particle.ACID:
@@ -388,6 +431,15 @@ export function defaultCellForParticle(id) {
     case Particle.CIRCUIT_LAMP:
       // `data` is driven by the circuit system (0 or 15 for now).
       return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 0 };
+    case Particle.RELAY:
+    case Particle.THERMOSTAT:
+    case Particle.PRESSURE_SENSOR:
+    case Particle.WATER_SENSOR:
+    case Particle.PUMP:
+    case Particle.FAN:
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 0, flags: 1 };
+    case Particle.VENT:
+      return { initialTemp: 250, data: 0, flags: 0 };
     case Particle.CIRCUIT_NOT:
       // `flags` (state.a) stores direction: 0=N,1=E,2=S,3=W. Default=E.
       // Defaults "on" (unpowered input).
@@ -489,7 +541,7 @@ export function createThermalDefs() {
  * - R: heatCapacity
  * - G: meltTemp
  * - B: boilTemp
- * - A: unused
+ * - A: phase transitions enabled
  *
  * @param {ThermalDef[]} defs
  * @returns {Uint8Array}
@@ -502,7 +554,7 @@ export function buildThermal0Texels(defs) {
     texels[idx + 0] = clampByte(def.heatCapacity);
     texels[idx + 1] = clampByte(def.meltTemp);
     texels[idx + 2] = clampByte(def.boilTemp);
-    texels[idx + 3] = 0;
+    texels[idx + 3] = def.solidId !== def.gasId ? 1 : 0;
   }
   return texels;
 }

@@ -1,5 +1,8 @@
 // @ts-check
 
+import { DEFAULT_AMBIENT_TEMP } from "./particles.js";
+import { IDS, THERMAL, PHASES, MAKE_CELL } from "./glsl/common.js";
+
 export const GOL_FRAG = `#version 300 es
 precision highp float;
 precision highp int;
@@ -17,27 +20,7 @@ uniform uint u_tick;
 layout(location = 0) out uvec4 outState;
 layout(location = 1) out uvec4 outEnergy;
 
-const uint P_EMPTY = 0u;
-const uint P_SAND = 1u;
-const uint P_WATER = 2u;
-const uint P_STONE = 3u;
-const uint P_DIRT = 4u;
-const uint P_MUD = 5u;
-const uint P_OIL = 6u;
-const uint P_PLANT = 7u;
-const uint P_FIRE = 8u;
-const uint P_SMOKE = 9u;
-const uint P_STEAM = 10u;
-const uint P_LAVA = 11u;
-const uint P_ACID = 12u;
-const uint P_ICE = 13u;
-const uint P_SALT = 14u;
-const uint P_BRINE = 15u;
-const uint P_WIRE = 16u;
-const uint P_SPARK = 17u;
-const uint P_BATTERY = 18u;
-const uint P_BOT = 19u;
-const uint P_GLIDER = 20u;
+${IDS}
 
 bool inBounds(ivec2 c) {
   return c.x >= 0 && c.y >= 0 && c.x < u_size.x && c.y < u_size.y;
@@ -65,96 +48,11 @@ uint randByte(uvec2 p, uint salt) {
   return h & 255u;
 }
 
-uvec4 loadThermal0(uint id) {
-  return texelFetch(u_thermal0, ivec2(int(id), 0), 0);
-}
+${THERMAL}
+${PHASES}
 
-uvec4 loadThermal1(uint id) {
-  return texelFetch(u_thermal1, ivec2(int(id), 0), 0);
-}
-
-uint unpackU16(uvec2 lohi) {
-  return lohi.x | (lohi.y << 8u);
-}
-
-uint latentFusion(uint id) {
-  uvec4 t = texelFetch(u_latent, ivec2(int(id), 0), 0);
-  return unpackU16(t.rg);
-}
-
-uint latentVapor(uint id) {
-  uvec4 t = texelFetch(u_latent, ivec2(int(id), 0), 0);
-  return unpackU16(t.ba);
-}
-
-uint energyForTemp(uint id, uint temp) {
-  uvec4 th0 = loadThermal0(id);
-  uint c = max(1u, th0.r);
-  uint lf = latentFusion(id);
-  uint lv = latentVapor(id);
-  uvec4 ph = loadThermal1(id);
-  uint solidId = ph.r;
-  uint liquidId = ph.g;
-  uint gasId = ph.b;
-  uint e = c * temp;
-  if (id == liquidId && liquidId != solidId) e += lf;
-  else if (id == gasId && gasId != liquidId) e += (lf + lv);
-  return min(65535u, e);
-}
-
-uvec4 packEnergy(uint e) {
-  return uvec4(e & 255u, (e >> 8u) & 255u, 0u, 0u);
-}
-
-uvec4 packEnergyKeepBA(uint e, uvec2 ba) {
-  return uvec4(e & 255u, (e >> 8u) & 255u, ba.x, ba.y);
-}
-
-uint unpackEnergy(uvec4 e) {
-  return unpackU16(e.rg);
-}
-
-uint tempFromEnergy(uint id, uint e) {
-  uvec4 th0 = loadThermal0(id);
-  uint c = max(1u, th0.r);
-  uint tm = th0.g;
-  uint tb = th0.b;
-  uint lf = latentFusion(id);
-  uint lv = latentVapor(id);
-
-  uint eSolidMax = c * tm;
-  if (e < eSolidMax) return min(255u, e / c);
-  if (lf > 0u && e < (eSolidMax + lf)) return tm;
-
-  uint eLiquidMax = c * tb + lf;
-  if (e < eLiquidMax) return min(255u, (e - lf) / c);
-  if (lv > 0u && e < (eLiquidMax + lv)) return tb;
-
-  uint base = lf + lv;
-  if (e <= base) return 0u;
-  return min(255u, (e - base) / c);
-}
-
-void makeCell(uint id, uint sourceTemp, out uvec4 state, out uint initialTemp) {
-  uint data = 0u;
-  uint meta = 0u;
-  if (id == P_MUD) data = 200u;
-  else if (id == P_ACID) data = 180u;
-  else if (id == P_PLANT) { data = 120u; meta = 32u; }
-  else if (id == P_BRINE) { data = 120u; }
-  else if (id == P_BATTERY) { data = 255u; }
-  else if (id == P_BOT) { meta = 148u; }
-  else if (id == P_GLIDER) { meta = 148u; }
-  // Temperature defaults are neighbor-driven for GoL; keep special-case temps only for lava/fire/smoke/steam/ice/spark.
-  initialTemp = sourceTemp;
-  if (id == P_LAVA) initialTemp = 250u;
-  else if (id == P_FIRE) { initialTemp = max(sourceTemp, 245u); data = max(data, 80u); meta = max(meta, 10u); }
-  else if (id == P_SMOKE) { initialTemp = max(sourceTemp, 170u); data = max(data, 140u); }
-  else if (id == P_STEAM) { initialTemp = max(sourceTemp, 205u); data = max(data, 170u); }
-  else if (id == P_ICE) { initialTemp = min(sourceTemp, 90u); }
-  else if (id == P_SPARK) { initialTemp = max(sourceTemp, 245u); data = max(data, 18u); }
-  state = uvec4(id, 0u, data, meta);
-}
+const uint u_ambientTemp = ${DEFAULT_AMBIENT_TEMP}u;
+${MAKE_CELL}
 
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy);
@@ -166,7 +64,6 @@ void main() {
 
   uvec4 cur = loadState(c);
   uvec4 curE = texelFetch(u_energy, c, 0);
-  cur.g = 0u;
 
   // Preserve hard boundaries (bottom + side walls).
   if (c.x == 0 || c.x == (u_size.x - 1) || c.y == 0) {
@@ -244,7 +141,12 @@ void main() {
     uint temp = tempFromEnergy(born.r, unpackEnergy(bornE));
     uvec4 s;
     uint nextTemp;
-    makeCell(born.r, temp, s, nextTemp);
+    makeCell(born.r, s, nextTemp);
+    if (born.r == P_ICE) nextTemp = min(temp, nextTemp);
+    else if (born.r == P_FIRE || born.r == P_SPARK || born.r == P_SMOKE || born.r == P_STEAM)
+      nextTemp = max(temp, nextTemp);
+    else if (born.r != P_LAVA && born.r != P_VENT) nextTemp = temp;
+    if (born.r == P_FIRE) s.a = 10u;
     outState = s;
     outEnergy = packEnergyKeepBA(energyForTemp(s.r, nextTemp), curE.ba);
     return;
