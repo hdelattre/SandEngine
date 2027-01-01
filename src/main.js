@@ -8,6 +8,7 @@ import { eveningSky } from "./sky.js";
 import { History, putCells, saveWorld, loadWorld, decodeWorld, MAX_FILE_SIZE, MAX_CELLS } from "./world.js";
 import { Viewport } from "./viewport.js";
 import { templates } from "./blueprints.js";
+import { initLiveControls, syncAutomata, syncSpeaker, toggleLivePanel, hideLivePanels } from "./live-controls.js";
 import { Playback } from "./playback.js";
 import { Probe } from "./probe.js";
 import { initIcons, icon } from "./icons.js";
@@ -49,6 +50,7 @@ function report(error) {
 function activeDialog() { return document.querySelector("dialog[open]"); }
 function close() { activeDialog()?.close(); }
 function open(id) {
+  hideLivePanels();
   close();
   $(id).showModal();
   if(id==="picker")palette.open();
@@ -61,7 +63,7 @@ function choice(name,handler) {
   return button;
 }
 
-let sim,history,viewport,probe,sky,sound;
+let sim,history,viewport,probe,sky,sound,mix;
 let level=sandbox;
 let scene="falls";
 let budget=null;
@@ -88,6 +90,17 @@ const pausing=()=>busy || Boolean(activeDialog()) || !$("timeline").hidden;
 
 function setupChrome() {
   initIcons();
+  initLiveControls({
+    pickPattern(next) {
+      hideLivePanels();
+      useStamp(next);
+      notify("Click to place and enable Life across the grid");
+    },
+    updateRule:()=>updateAutomata("caRule").catch(report),
+    updateMix(next) {mix=next; sound?.setMix(next)},
+  });
+  click("openAutomata",()=>{close();toggleLivePanel("automata")});
+  click("openMixer",()=>{close();toggleLivePanel("mixer")});
   for (const dialog of document.querySelectorAll("dialog")) {
     const btn=choice("",close);
     btn.className="close";
@@ -161,7 +174,7 @@ function setupChrome() {
   click("focus",toggleFocus);
   click("exitFocus",toggleFocus);
   click("fullscreen",()=>toggleFullscreen().catch(report));
-  click("placeSeed",()=>{close();setTool("seed");notify("Click to place the emitter")});
+  click("placeSeed",()=>{hideLivePanels();setTool("seed");notify("Click to place and enable the emitter")});
   click("resume",()=>{finishSeek(true);run(true)});
   click("cancelRewind",()=>finishSeek(false));
   input("scrub",()=>{history.seek(Number($("scrub").value));restoreUI();syncTimeline()});
@@ -174,6 +187,7 @@ function setupChrome() {
     if(!checked("sound")) {
       sound?.dispose();
       sound=null;
+      syncSpeaker();
       return;
     }
     let context;
@@ -182,7 +196,7 @@ function setupChrome() {
       context=new AudioContext();
       await context.resume();
       const {WorldSound}=await import("./sound.js");
-      sound=new WorldSound(sim,context);
+      sound=new WorldSound(sim,context,mix);
     } catch(e) {
       context?.close();
       $("sound").checked=false;
@@ -190,6 +204,7 @@ function setupChrome() {
       report(e);
     } finally {
       $("sound").disabled=false;
+      syncSpeaker();
     }
   });
   change("showStats",()=>{$("status").hidden=!checked("showStats")});
@@ -333,7 +348,7 @@ function selectMaterial(id) {
 }
 function rotate(mirror) {
   if(tool==="stamp" && stamp) {
-    useStamp(turnStamp(stamp,mirror));
+    useStamp({...turnStamp(stamp,mirror),life:stamp.life});
   } else if(isAgent()) {
     if(autoHeading) {agentDirection=0;autoHeading=false}
     else if(agentDirection===14) autoHeading=true;
@@ -360,13 +375,7 @@ function restoreUI() {
   viewport.overlayDirty=true;
   if(viewport.cover!==Boolean(sim.backdrop) && (scene==="falls" || scene==="caverns"))viewport.reset(Boolean(sim.backdrop));
   $("openEdges").checked=sim.openEdgesEnabled;
-  $("caMode").checked=sim.caEnabled;
-  $("golMode").checked=sim.golEnabled;
-  $("caRule").value=sim.caRule;
-  $("caDir").value=sim.caDir;
-  $("caPaintSelect").value=sim.caPaintId;
-  $("caInterval").value=sim.caInterval;
-  $("golRate").value=sim.golInterval;
+  syncAutomata(sim);
   viewport.dirty=true;
   updateHistory();
 }
@@ -381,6 +390,8 @@ function undo(redo) {
 function rewind() {
   if(limited() || !history.frames.length)return;
   if(!$("timeline").hidden) {finishSeek(false);return}
+  hideLivePanels();
+  $("automataBtn").disabled=true;
   run(false);
   history.record(true);
   $("timeline").hidden=false;
@@ -397,6 +408,7 @@ function finishSeek(keep) {
   if(!keep) history.seek(history.frames.length-1);
   history.branch();
   $("timeline").hidden=true;
+  $("automataBtn").disabled=limited();
   restoreUI();
   syncTools();
 }
@@ -415,13 +427,13 @@ function clear() {
   updateHistory();
   viewport.dirty=true;
 }
-async function updateAutomata(id) {
-  if(limited()||busy)return;
+async function updateAutomata(id,place=false) {
+  if(limited() || busy || !$("timeline").hidden)return;
   busy=true;
-  checkpoint();
+  if(!place) checkpoint();
   try {
-    if(id==="golMode") await sim.setGolEnabled(checked("golMode"));
-    if(id==="caMode") await sim.setCaEnabled(checked("caMode"));
+    if(id==="golMode") await sim.setGolEnabled(place || checked("golMode"));
+    if(id==="caMode") await sim.setCaEnabled(place || checked("caMode"));
     if(id==="caDir") sim.setCaDir(integer("caDir",0,3));
     sim.caInterval=integer("caInterval",1,32);
     sim.golInterval=integer("golRate",1,32);
@@ -564,6 +576,7 @@ async function startWorld(id,file=null) {
   close();
   finishSeek(false);
   viewport.cancel();
+  hideLivePanels();
   const next=levelList.find(l=>l.id===id)??sandbox;
   try {
     let image;
@@ -612,7 +625,7 @@ async function startWorld(id,file=null) {
     for(const b of document.querySelectorAll("[data-scene]")) press(b,b.dataset.scene===scene);
     document.body.classList.toggle("level",limited());
     for(const el of ["blueprintsBtn","tool-stamp","tool-copy","tool-fill","tool-heat","newCopy","newImage","saveBlueprint","resSelect",
-      "caMode","golMode","caRule","caInterval","caPaintSelect","caDir","golRate","placeSeed","openEdges","save","saveFile"]) {
+      "automataBtn","openAutomata","caMode","golMode","caRule","caInterval","caPaintSelect","caDir","golRate","placeSeed","openEdges","save","saveFile"]) {
       $(el).disabled=limited();
     }
     if(!limited()) resolution(sim.width,sim.height);
@@ -750,12 +763,19 @@ const controls = {
     if(["inspect","copy","rect","line","circle"].includes(mode))return;
     checkpoint();
     if(mode==="seed") {
+      $("hintStatus").hidden=true;
       sim.setCaSeed(point.x,point.y);
+      if(!sim.caEnabled) updateAutomata("caMode",true).catch(report);
       setTool("paint");
     } else if(mode==="fill") {
       flood(sim,point.x,point.y,brush(point,point),filter(),checked("addMode"));
     } else if(mode==="stamp" && stamp) {
       placeStamp(sim,stamp,point,stampSettings());
+      if(stamp.life) {
+        $("hintStatus").hidden=true;
+        if(!sim.golEnabled) updateAutomata("golMode",true).catch(report);
+        setTool("paint");
+      }
     } else paint(mode,point,point);
     viewport.dirty=true;
   },
@@ -771,9 +791,21 @@ const controls = {
 
 const arrows=new Set();
 function keyDown(e) {
-  if(busy || activeDialog() || e.target.matches?.("input,select,textarea"))return;
+  if(busy || activeDialog())return;
+  if(e.key==="Escape" && (!$("automata").hidden || !$("mixer").hidden)) {
+    e.preventDefault();
+    hideLivePanels();
+    sim.canvas.focus({preventScroll:true});
+    return;
+  }
   const key=e.key.toLowerCase();
   const mod=e.metaKey || e.ctrlKey;
+  // Keep panel shortcuts available after dragging a slider.
+  if (!mod && !e.altKey && !e.repeat && !e.target.matches?.("textarea,select,input[type=search]")) {
+    if(key==="g") {toggleLivePanel("automata");return}
+    if(key==="m") {$("sound").click();return}
+  }
+  if(e.target.matches?.("input,select,textarea"))return;
   if(mod) {
     if(key==="s"){e.preventDefault();save()}
     if(key==="z"||key==="y"){e.preventDefault();undo(e.shiftKey||key==="y")}
@@ -808,6 +840,7 @@ function keyDown(e) {
   else if(key in shortcuts)selectMaterial(shortcuts[key]);
 }
 function toggleFocus() {
+  hideLivePanels();
   close();
   $("exitFocus").hidden=!document.body.classList.toggle("focus");
 }

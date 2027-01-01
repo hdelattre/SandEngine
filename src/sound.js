@@ -19,9 +19,9 @@ void main() {
   ivec2 size=textureSize(u_world,0);
   volume=vec4(0.0);
   for(int i=0; i<4; i++) {
-    vec2 jitter=fract(u_shift+vec2(i)*vec2(0.618,0.414));
+    vec2 jitter=fract(u_shift+gl_FragCoord.yx*vec2(0.75488,0.56984)+float(i)*vec2(0.618,0.414));
     vec2 p=(gl_FragCoord.xy-0.5+jitter)/vec2(${width},${height});
-    ivec2 c=ivec2((u_rect.xy+(p-0.5)*u_rect.zw)*vec2(size));
+    ivec2 c=ivec2(floor((u_rect.xy+(p-0.5)*u_rect.zw)*vec2(size)));
     if (any(lessThan(c,ivec2(0,1))) || any(greaterThanEqual(c,size))) continue;
     uvec4 s=texelFetch(u_world,c,0);
     bool falling=texelFetch(u_world,c-ivec2(0,1),0).r==P_EMPTY;
@@ -34,56 +34,116 @@ void main() {
 }
 `;
 
+// Activity is a density, not a switch. The previous square-root curve hit
+// full volume with 15 falling water samples in a field of 5,184.
+const density = [1400, 900, 1650, 720];
 export function mixLevels(bytes) {
   const totals=[0,0,0,0], pans=[0,0,0,0];
-  for(let i=0;i<bytes.length;i+=4) {
-    const x=2*((i/4)%width)/(width-1)-1;
-    for(let k=0;k<4;k++) {
+  for (let i=0; i<bytes.length; i+=4) {
+    const x=2*(((i/4)%width)+0.5)/width-1;
+    for (let k=0; k<4; k++) {
       totals[k]+=bytes[i+k];
       pans[k]+=x*bytes[i+k];
     }
   }
-  return totals.map((v,k)=>({level:Math.min(1,Math.sqrt(v/[900,1300,2300,500][k])),pan:pans[k]/(v||1)}));
+  return totals.map((value,i)=>({
+    level: Math.sqrt(value/(value+density[i])),
+    pan: pans[i]/(value+96),
+  }));
 }
 
-// Generate colored noise locally. No microphone, samples or media requests.
+// No recordings or external assets. Make four noise beds once on opt-in.
+// Each has its own spectral range, texture and non-matching loop length.
+const voices = [
+  // low / high cutoff (Hz), loop seconds, RMS at full gain, activity smoothing (s)
+  {low:110, high:1060, seconds:7.1, rms:.012, response:.28}, // water
+  {low:65,  high:350,  seconds:6.3, rms:.009, response:.16}, // fire
+  {low:530, high:2700, seconds:5.7, rms:.008, response:.21}, // sand and steam
+  {low:42,  high:165,  seconds:4.9, rms:.013, response:.09}, // pressure
+];
+
+function texture(context, index) {
+  const {low,high,seconds,rms}=voices[index];
+  const rate=24000;
+  const count=Math.round(rate*seconds);
+  const overlap=Math.round(.08*rate);
+  const buffer=context.createBuffer(1,count,rate);
+  const data=buffer.getChannelData(0);
+  const coefficient=hz=>1-Math.exp(-2*Math.PI*hz/rate);
+  const a=coefficient(high), b=coefficient(low);
+  let smooth=0, body=0, slow=0, pulse=0, phase=0, pitch=0;
+  const decay=Math.exp(-1/(rate*(index===0 ? .021 : .008)));
+  for (let i=0; i<count+overlap; i++) {
+    const white=Math.random()*2-1;
+    smooth+=a*(white-smooth);
+    body+=a*(smooth-body);
+    slow+=b*(body-slow);
+    let value=body-slow;
+    // Damp short resonances under the rush of water, and soften little
+    // bursts of higher-frequency noise over the low fire sound.
+    if (index===0) {
+      if (Math.random()<8/rate) {
+        pitch=2*Math.PI*(310+Math.random()*560)/rate;
+        pulse=.035+Math.random()*.075;
+        phase=0;
+      }
+      value+=Math.sin(phase)*pulse;
+      phase+=pitch;
+      pitch*=1.00018;
+    } else if (index===1) {
+      if (Math.random()<11/rate) pulse=.05+Math.random()*.24;
+      value+=pulse*smooth*5;
+    }
+    pulse*=decay;
+    // Crossfade the end into the beginning to avoid a periodic click.
+    if (i<count) data[i]=value;
+    else {
+      const j=i-count;
+      const angle=j/overlap*Math.PI*.5;
+      data[j]=data[j]*Math.sin(angle)+value*Math.cos(angle);
+    }
+  }
+  // Calibrate after filtering, not before. Even with every slider at
+  // maximum, the sum of the four peak bounds leaves plenty of headroom.
+  let energy=0;
+  for (let i=0; i<count; i++) energy+=data[i]*data[i];
+  const scale=rms/Math.sqrt(energy/count);
+  for (let i=0; i<count; i++) data[i]=Math.max(-6*rms,Math.min(6*rms,scale*data[i]));
+  return buffer;
+}
+
+const defaults={volume:.75,channels:[.45,.75,.65,.70]};
+
 export function noiseBank(context) {
   const master=context.createGain();
-  master.gain.value=0.19;
+  master.gain.value=0;
   master.connect(context.destination);
-  const bands=[850,340,4100,105].map((hz,k)=>{
-    const buffer=context.createBuffer(1,context.sampleRate*2,context.sampleRate);
-    const values=buffer.getChannelData(0);
-    for(let i=0;i<values.length;i++) {
-      let n=Math.random()*2-1;
-      if (k===1 && Math.random()<.999) n*=.28;
-      values[i]=n;
-    }
+  const bands=voices.map((_,i)=>{
     const source=context.createBufferSource();
-    source.buffer=buffer;
+    source.buffer=texture(context,i);
     source.loop=true;
-    const filter=context.createBiquadFilter();
-    filter.type=k===1?"lowpass":"bandpass";
-    filter.frequency.value=hz;
-    filter.Q.value=k===3?1.1:.6;
     const gain=context.createGain();
     gain.gain.value=0;
     const pan=context.createStereoPanner();
-    source.connect(filter).connect(gain).connect(pan).connect(master);
+    source.connect(gain).connect(pan).connect(master);
     source.start();
     return {gain,pan};
   });
-  return levels=>{
+  return (levels,settings=defaults,adjusting=false)=>{
     const now=context.currentTime;
+    master.gain.setTargetAtTime(levels?settings.volume:0,now,levels ? .032 : .012);
     bands.forEach(({gain,pan},i)=>{
-      gain.gain.setTargetAtTime((levels?.[i].level??0)*[.52,1,.24,.9][i],now,levels ? .13 : .035);
-      pan.pan.setTargetAtTime((levels?.[i].pan??0)*.76,now,.22);
+      const target=(levels?.[i].level??0)*settings.channels[i];
+      gain.gain.setTargetAtTime(target,now,adjusting || !levels ? .025 : voices[i].response);
+      pan.pan.setTargetAtTime((levels?.[i].pan??0)*.68,now,.34);
     });
   };
 }
 
 export class WorldSound {
-  constructor(sim, context) {
+  constructor(sim, context, settings=defaults) {
+    this.settings=settings;
+    this.levels=null;
     this.sim=sim;
     this.context=context;
     this.mix=noiseBank(context);
@@ -95,11 +155,13 @@ export class WorldSound {
     this.shift=gl.getUniformLocation(this.program,"u_shift");
     this.bytes=new Uint8Array(width*height*4);
     this.buffer=gl.createBuffer();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,this.buffer);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER,this.bytes.length,gl.STREAM_READ);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
     this.last=0;
     this.active=false;
+  }
+
+  setMix(settings) {
+    this.settings=settings;
+    if (this.active && this.levels) this.mix(this.levels,settings,true);
   }
 
   update(now,playing) {
@@ -116,7 +178,8 @@ export class WorldSound {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER,this.buffer);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,this.bytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
-        this.mix(mixLevels(this.bytes));
+        this.levels=mixLevels(this.bytes);
+        this.mix(this.levels,this.settings);
       }
     }
     if(!playing || now-this.last<100)return;
@@ -128,6 +191,9 @@ export class WorldSound {
     gl.uniform2f(this.shift,Math.random(),Math.random());
     sim._draw(this.fb,width,height);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER,this.buffer);
+    // Start a fresh stream for the next 5 KiB sample. Rewriting a fenced
+    // READ buffer can cause ANGLE to keep a redundant CPU shadow copy.
+    gl.bufferData(gl.PIXEL_PACK_BUFFER,this.bytes.length,gl.STREAM_READ);
     gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
     this.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
@@ -141,6 +207,8 @@ export class WorldSound {
     gl.deleteTexture(this.texture);
     gl.deleteBuffer(this.buffer);
     gl.deleteProgram(this.program);
-    this.context.close();
+    this.mix(null);
+    // Give the short mute ramp time to finish before releasing the device.
+    setTimeout(()=>this.context.close(),120);
   }
 }

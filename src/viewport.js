@@ -84,6 +84,10 @@ export class Viewport {
     const ratio=Math.min(devicePixelRatio||1,Math.max(1,2/this.px),2048/this.w,1440/this.h);
     const w=Math.max(1,Math.round(this.w*ratio));
     const h=Math.max(1,Math.round(this.h*ratio));
+    // When a large grid hits the drawing-buffer cap the browser scales
+    // this image a second time. Smooth that last fractional enlargement.
+    const scaling = this.px*ratio<1 ? "auto" : "pixelated";
+    if(s.canvas.style.imageRendering!==scaling) s.canvas.style.imageRendering=scaling;
     if(s.canvas.width!==w || s.canvas.height!==h) {
       s.canvas.width=w;
       s.canvas.height=h;
@@ -274,7 +278,22 @@ export class Viewport {
       const w=stamp.width*px,h=stamp.height*px;
       ctx.globalAlpha=.74;
       ctx.drawImage(stamp.base,left,bottom-h,w,h);
-      ctx.globalAlpha=1;ctx.rect(left,bottom-h,w,h);
+      ctx.globalAlpha=1;
+      ctx.rect(left,bottom-h,w,h);
+      if (stamp.life && Math.max(w,h)<18) {
+        // The target is always true size. Put a separate magnified preview
+        // beside it so tiny patterns can be aimed even on a 4K grid.
+        const size=stamp.width<=3 ? 24 : 39;
+        const x=p.x+size+30<this.w ? p.x+18 : p.x-size-18;
+        const y=clamp(p.y-size/2,8,this.h-size-8);
+        ctx.fillStyle="#101217ec";
+        ctx.fillRect(x-5,y-5,size+10,size+10);
+        ctx.drawImage(stamp.base,x,y,size,size);
+        for (const [dx,dy] of [[-1,0],[1,0],[0,1],[0,-1]]) {
+          ctx.moveTo(p.x+dx*5,p.y+dy*5);
+          ctx.lineTo(p.x+dx*11,p.y+dy*11);
+        }
+      }
     } else if(["paint","erase","heat","line"].includes(mode) && radius>0) {
       ctx.arc(p.x,p.y,(radius+.5)*px,0,Math.PI*2);
     } else {

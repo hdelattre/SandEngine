@@ -1,3 +1,4 @@
+import { lifePattern } from "../src/live-controls.js";
 import { WorldSound, noiseBank, mixLevels } from "../src/sound.js";
 import { packPlane, unpackPlane } from "../src/codec.js";
 import { templates } from "../src/blueprints.js";
@@ -339,6 +340,83 @@ async function run() {
     assert(at(13,7).data===15,"Lamp never powered");
     steps(16);
     assert(at(13,7).data===0,"Lamp latched");
+  });
+  await test("Life presets cycle at the selected interval",async()=>{
+    await sim.setGolEnabled(true);
+    sim.golInterval=4;
+    for(const [name,period] of [["Blinker",2],["Pulsar",3],["Glider",4]]) {
+      sim.clear();
+      const seed=lifePattern(name);
+      putCells(sim,seed,16,16);
+      const n=countId(P.STONE)+countId(P.CRYSTAL);
+      steps(1);
+      const first=readCells(sim);
+      steps(3);
+      exact(first,readCells(sim));
+      steps(4*(period-1));
+      const dx=name==="Glider"?1:0;
+      const after=readCells(sim,16+dx,16-dx,seed.width,seed.height);
+      assert(countId(P.STONE)+countId(P.CRYSTAL)===n && equal(seed.state,after.state),name+" changed");
+    }
+    await sim.setGolEnabled(false);
+    sim.golInterval=1;
+  });
+  await test("Minification keeps one-cell stripes stable through subpixel pans",()=>{
+    const canvas=sim.canvas;
+    const w=canvas.width,h=canvas.height;
+    const sample=new Uint8Array(4);
+    try {
+      // Same three-to-one footprint as a 3072-wide world at 1024 px.
+      sim.setWorldSize(96,48);
+      canvas.width=32;canvas.height=16;
+      const g=grid(96,48);
+      const contrasting=cell(P.SAND,{initialTemp:240,vx:100,pressure:200});
+      for(let y=0; y<48; y+=3) g.hline(contrasting,0,95,y);
+      putCells(sim,g.cells);
+      const before=readCells(sim);
+      function red(offset) {
+        sim.camCenterY=0.5+offset/48;
+        sim.render();
+        gl.readPixels(16,8,1,1,gl.RGBA,gl.UNSIGNED_BYTE,sample);
+        return sample[0];
+      }
+      for(const mode of ["classic","material","pressure","temperature","wind"]) {
+        sim.lit=mode==="material";
+        sim.setViewMode(mode==="classic"?"material":mode);
+        const values=Array.from({length:12},(_,i)=>red(i/4));
+        assert(Math.max(...values)-Math.min(...values)<3,mode+" varied with camera phase "+values);
+        if(mode==="material") assert(values[0]>80 && values[0]<105,"Wrong coverage "+values);
+      }
+      sim.setViewMode("material");
+      sim.lit=true;
+      sim.camZoom=4;
+      assert(Math.abs(red(-.25)-red(.75))>200,"Magnification lost per-cell detail");
+      exact(before,readCells(sim));
+    } finally {
+      canvas.width=w;canvas.height=h;
+      sim.camCenterY=.5;sim.camZoom=1;sim.lit=false;sim.setViewMode("material");
+    }
+  });
+  await test("Mixer balances active layers and silences a muted channel",async()=>{
+    async function measure(index,settings) {
+      const audio=new OfflineAudioContext(2,48000,48000);
+      const mix=noiseBank(audio);
+      mix([0,1,2,3].map(i=>({level:Number(i===index || index===4),pan:0})),settings);
+      const data=(await audio.startRendering()).getChannelData(0);
+      let energy=0,peak=0;
+      for(let i=24000;i<data.length;i++) {
+        energy+=data[i]*data[i];
+        peak=Math.max(peak,Math.abs(data[i]));
+      }
+      assert(peak<0.20,"Peak too high");
+      return Math.sqrt(energy/24000);
+    }
+    const water=await measure(0);
+    const fire=await measure(1);
+    assert(water>.0008 && water<.004,"Falling water level "+water);
+    assert(fire>water*.95 && fire<water*2,"Water and fire out of balance");
+    assert(await measure(0,{volume:1,channels:[0,1,1,1]})===0,"Muted water audible");
+    assert(await measure(4,{volume:1,channels:[1,1,1,1]})>0,"Mixer silent");
   });
   await test("Offline effects use the visible world, stereo position and silence",async({fill},install)=>{
     const context=new OfflineAudioContext(2,24000,48000);

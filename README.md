@@ -24,7 +24,11 @@ Open [SandEngine](http://127.0.0.1:8000/) in a WebGL2 browser with hardware acce
 - **Blueprints** includes six working designs. Place the glass capsule, select the thermometer tool, and heat the powder. Turn on the pressure view to see the wave.
 - **Circuit Showcase** and **Circuit Counter** demonstrate logic and timing. **Circuit Forge** and **Steam Elevator** are challenges with a cell budget. Click the question mark beside the objective for hints.
 
-Use **View** to switch between material, temperature, wind and pressure. Turning off lighting gives a simpler palette view. Settings includes optional procedural sound, Game of Life and a Wolfram automaton emitter. Sound starts off and is synthesized from samples of visible particle activity.
+Use the controls at the top right of the canvas while the simulation runs.
+
+- **Automata** (G) opens Game of Life and the Wolfram emitter. Try a glider, blinker or pulsar in an [empty sandbox](http://127.0.0.1:8000/?world=blank). Click a pattern, then click the canvas to place it and enable Life. The crystal cells glow with lighting on. Life applies to every occupied cell except the fixed boundary walls. Choose a Wolfram rule or enter 0–255, then use **Place emitter** to choose its starting point. Both automata have independent tick intervals.
+- **Speaker** opens a mixer for water, fire and lava, sand and steam, and pressure. Sound starts off. Press **M** to mute or unmute. The effects are synthesized locally from activity in the visible part of the world.
+- **View** switches between material, temperature, wind and pressure. Turning off lighting gives a simpler palette view.
 
 ## Controls
 
@@ -43,6 +47,8 @@ Use **View** to switch between material, temperature, wind and pressure. Turning
 | Import an image | Paste, drop, or open Blueprints |
 | Rotate a stamp or component | Q |
 | Brush, add mode, clear | D, A, C |
+| Automata panel | G |
+| Mute or unmute | M |
 | Cycle views | T |
 | Hide controls or toggle fullscreen | H, F |
 | Save world | Ctrl / Cmd + S |
@@ -79,16 +85,17 @@ Open these pages with the same static server. They create separate test worlds.
 
 | Page | Coverage |
 | --- | --- |
-| [GPU checks](http://127.0.0.1:8000/tests/) | Shader compilation, conservation, devices, logic gates, challenges, blueprint transforms, file round trips, replay and offline sound |
+| [GPU checks](http://127.0.0.1:8000/tests/) | Shader compilation, conservation, devices, logic gates, challenges, blueprint transforms, file round trips, replay, Life patterns, zoomed-out rendering and offline sound |
 | [UI checks](http://127.0.0.1:8000/tests/ui.html) | Responsive layouts, search, shortcuts, world switching, rewind, image import and invalid files |
 | [Throughput](http://127.0.0.1:8000/tests/bench.html) | Simulation, classic rendering, lighting and Cinder Falls. Add `?width=1024` to select a grid width |
 
-The benchmark measures warmed batches with a completion read at the end. Rendering uses a fixed 1280 × 720 output. It reports median elapsed milliseconds per tick, including command submission. Browser refresh rate, UI and rewind are outside that measurement. Use the in-app FPS and SPS counters for interactive performance.
+The benchmark measures warmed batches with a completion read at the end. Rendering uses a fixed 1280 × 720 output. Try [a 3840 × 2160 grid](http://127.0.0.1:8000/tests/bench.html?width=3840) to exercise the zoomed-out rendering path. It reports median elapsed milliseconds per tick, including command submission. Browser refresh rate, UI and rewind are outside that measurement. Use the in-app FPS and SPS counters for interactive performance.
 
 ## Engine map
 
 - `src/gpu-sim.js` runs two alternating sets of integer textures. A normal active tick uses one field pass, four disjoint neighbor-pair passes and one longer-range fluid pass. Paint commits only the affected rectangle.
 - `src/particles.js`, `src/cells.js` and `src/glsl/common.js` define materials, packing and shared thermal rules. Authored levels use exact cells. Only imported images go through color matching.
 - `src/glsl/` contains the simulation, pressure stencil, transport, surface shading and lighting shaders. `src/lighting.js` spreads emitted light at a quarter of each grid dimension.
+- `src/minify.js` filters rendered colors when multiple cells occupy a screen pixel. Its reusable RGBA8 target costs four bytes per cell while allocated. At native scale and closer, cells render directly to the display.
 - `src/world.js` and `src/codec.js` manage GPU history and files. `src/probe.js` samples cells using asynchronous WebGL readback.
 - `src/main.js`, `src/viewport.js`, `src/tools.js` and `src/playback.js` handle the editor, camera, input and fixed-step timing.

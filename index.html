@@ -44,8 +44,53 @@
     <canvas id="cursorCanvas" aria-hidden="true"></canvas>
     <aside id="tools" class="glass" aria-label="Drawing tools"></aside>
     <div class="view glass">
+      <button id="soundBtn" data-icon="mute" aria-controls="mixer" aria-expanded="false" title="Sound mixer (M to mute or unmute)"></button>
+      <i class="divider"></i>
+      <button id="automataBtn" data-icon="life" aria-controls="automata" aria-expanded="false" aria-keyshortcuts="G" title="Game of Life and Wolfram (G)"><span id="automataName">Automata</span><i data-icon="down"></i></button>
+      <i class="divider"></i>
       <button data-icon="view" data-panel="views" id="viewBtn" title="View mode (T)"><span id="viewName">Material</span><i data-icon="down"></i></button>
     </div>
+    <section id="automata" class="live glass" aria-label="Cellular automata" hidden>
+      <div class="liveTitle"><h2>Automata</h2><button data-icon="close" title="Close automata (Esc)"></button></div>
+      <fieldset>
+        <label class="switch">Game of Life <input id="golMode" type="checkbox" role="switch"></label>
+        <p>Life acts on every occupied cell.</p>
+        <label class="interval">Update <input id="golRate" type="range" min="1" max="32" value="1"><output for="golRate"></output></label>
+        <div id="patterns" class="presets"></div>
+        <p>Placing a pattern enables Life.</p>
+      </fieldset>
+      <fieldset>
+        <label class="switch">Wolfram emitter <input id="caMode" type="checkbox" role="switch"></label>
+        <div class="ruleRow">
+          <label for="caRule">Rule</label>
+          <div class="presets" id="rules">
+            <button data-rule="30">30</button><button data-rule="90">90</button>
+            <button data-rule="110">110</button><button data-rule="184">184</button>
+          </div>
+          <input id="caRule" type="number" min="0" max="255" value="30" title="Custom rule (0–255)">
+        </div>
+        <div class="emitterOptions">
+          <label>Material <select id="caPaintSelect"></select></label>
+          <label>Direction <select id="caDir"><option value="0">Down</option><option value="1">Up</option><option value="2">Left</option><option value="3">Right</option></select></label>
+        </div>
+        <label class="interval">Update <input id="caInterval" type="range" min="1" max="32" value="1"><output for="caInterval"></output></label>
+        <button id="placeSeed" data-icon="plus">Place emitter</button>
+      </fieldset>
+    </section>
+    <section id="mixer" class="live glass" aria-label="Sound mixer" hidden>
+      <div class="liveTitle"><h2>Sound mixer</h2><button data-icon="close" title="Close sound mixer (Esc)"></button></div>
+      <fieldset>
+        <label class="switch">Simulation sounds <input id="sound" type="checkbox" role="switch"></label>
+        <label>Volume <input id="volume" type="range" min="0" max="100" value="75"><output for="volume"></output></label>
+      </fieldset>
+      <fieldset id="channels">
+        <label>Water <input id="waterLevel" type="range" min="0" max="100" value="45"><output for="waterLevel"></output></label>
+        <label>Fire &amp; lava <input id="fireLevel" type="range" min="0" max="100" value="75"><output for="fireLevel"></output></label>
+        <label>Sand &amp; steam <input id="sandLevel" type="range" min="0" max="100" value="65"><output for="sandLevel"></output></label>
+        <label>Pressure <input id="pressureLevel" type="range" min="0" max="100" value="70"><output for="pressureLevel"></output></label>
+      </fieldset>
+      <button id="resetMix" data-icon="reset">Reset mix</button>
+    </section>
     <div id="readout" class="glass" hidden></div>
     <div id="status" class="glass" title="Frames and simulation steps per second"></div>
     <div class="zoom glass">
@@ -166,24 +211,14 @@
     <div class="rows">
       <label>World size <select id="resSelect"></select></label>
       <label>Open edges <input id="openEdges" type="checkbox"></label>
-      <label>Simulation sounds <input id="sound" type="checkbox"></label>
       <label>Performance stats <input id="showStats" type="checkbox" checked></label>
       <label>Grid at high zoom <input id="grid" type="checkbox" checked></label>
     </div>
     <p>Changing the world size starts an empty sandbox.</p>
-    <details>
-      <summary>Cellular automata</summary>
-      <div class="rows">
-        <label>Game of Life <input id="golMode" type="checkbox"></label>
-        <label>Life interval <input id="golRate" type="number" min="1" max="32" value="1"></label>
-        <label>Wolfram emitter <input id="caMode" type="checkbox"></label>
-        <label>Rule <input id="caRule" type="number" min="0" max="255" value="30"></label>
-        <label>Emitter material <select id="caPaintSelect"></select></label>
-        <label>Direction <select id="caDir"><option value="0">Down</option><option value="1">Up</option><option value="2">Left</option><option value="3">Right</option></select></label>
-        <label>Emitter interval <input id="caInterval" type="number" min="1" max="32" value="1"></label>
-        <button id="placeSeed">Place emitter on canvas</button>
-      </div>
-    </details>
+    <div class="fileRow">
+      <button id="openAutomata" data-icon="life">Game of Life &amp; Wolfram</button>
+      <button id="openMixer" data-icon="speaker">Sound mixer</button>
+    </div>
     <div class="fileRow">
       <button data-panel="help" data-icon="help">Controls</button>
       <button id="restart" data-icon="reset">Restart scene</button>
@@ -233,6 +268,7 @@
       <dt>Undo / redo</dt><dd>⌘ Z &nbsp; ⌘ Shift Z</dd>
       <dt>Copy region / paste image</dt><dd>X &nbsp; ⌘ V</dd>
       <dt>Rotate</dt><dd>Q</dd>
+      <dt>Automata / mute</dt><dd>G &nbsp; M</dd>
       <dt>Cycle views</dt><dd>T</dd>
       <dt>Clear / add mode</dt><dd>C &nbsp; A</dd>
       <dt>Hide controls / fullscreen</dt><dd>H &nbsp; F</dd>

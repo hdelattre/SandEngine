@@ -1,6 +1,7 @@
 // @ts-check
 
 import { FLOW_FRAG } from "./glsl/flow.js";
+import { Minifier } from "./minify.js";
 import { Lighting } from "./lighting.js";
 import { copyAttachments } from "./world.js";
 import { DEFAULT_AMBIENT_TEMP } from "./particles.js";
@@ -68,6 +69,7 @@ export class GpuSim {
     /** @type {string|null} */
     this.board = null;
     this.lighting = null;
+    this.minifier = null;
     this.wallsEnabled = true;
     this.openEdgesEnabled = false;
     this.stampHueStrength = 0.25;
@@ -217,6 +219,7 @@ export class GpuSim {
         thermal0: mustGetUniform(gl, program, "u_thermal0"),
         thermal1: mustGetUniform(gl, program, "u_thermal1"),
         latent: mustGetUniform(gl, program, "u_latent"),
+        walls: mustGetUniform(gl, program, "u_walls"),
         size: mustGetUniform(gl, program, "u_size"),
         seed: mustGetUniform(gl, program, "u_seed"),
         tick: mustGetUniform(gl, program, "u_tick"),
@@ -647,6 +650,7 @@ export class GpuSim {
    */
   setWorldSize(width, height) {
     const gl = this.gl;
+    if (this.minifier) this.minifier.release(gl);
     const prevW = this.width | 0;
     const prevH = this.height | 0;
     this.width = width | 0;
@@ -1047,6 +1051,7 @@ export class GpuSim {
     const { program, u } = gol;
 
     this._useProgram(program);
+    gl.uniform1i(u.walls, this.wallsEnabled ? 1 : 0);
     gl.uniform2i(u.size, this.width, this.height);
     gl.uniform1ui(u.seed, this.seed >>> 0);
     gl.uniform1ui(u.tick, this.tick >>> 0);
@@ -1332,8 +1337,11 @@ export class GpuSim {
     this._useProgram(program);
     if (u.size) gl.uniform2i(u.size, this.width, this.height);
     if (u.ambientTemp) gl.uniform1ui(u.ambientTemp, this.ambientTemp >>> 0);
-    if (u.camCenter) gl.uniform2f(u.camCenter, this.camCenterX, this.camCenterY);
-    if (u.camZoom) gl.uniform2f(u.camZoom, this.camZoom*this.fitX, this.camZoom*this.fitY);
+    const zoomX=this.camZoom*this.fitX;
+    const zoomY=this.camZoom*this.fitY;
+    const minify=this.width>this.canvas.width*zoomX+0.001 || this.height>this.canvas.height*zoomY+0.001;
+    if (u.camCenter) gl.uniform2f(u.camCenter, minify?0.5:this.camCenterX, minify?0.5:this.camCenterY);
+    if (u.camZoom) gl.uniform2f(u.camZoom, minify?1:zoomX, minify?1:zoomY);
     if (u.time) gl.uniform1f(u.time, this.tick % 65536);
     if (u.day) gl.uniform1f(u.day, this.daylight);
     if (u.scenic) gl.uniform1i(u.scenic, this.backdrop ? 1 : 0);
@@ -1353,6 +1361,11 @@ export class GpuSim {
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this._latentTex);
 
-    this._draw(null, this.canvas.width, this.canvas.height);
+    if (minify) {
+      this.minifier ??= new Minifier(gl);
+      this.minifier.draw(this,1/zoomX,1/zoomY);
+    } else {
+      this._draw(null, this.canvas.width, this.canvas.height);
+    }
   }
 }

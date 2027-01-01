@@ -1,5 +1,8 @@
 // Small hand-drawn line icons, sharing a 24-unit grid.
 const paths = {
+  life:"M10 3h4v4h-4z M17 10h4v4h-4z M3 17h4v4H3z M10 17h4v4h-4z M17 17h4v4h-4z",
+  mute:"M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M16 15l6-6",
+  speaker:"M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14",
   world:"M3 6.5 12 2l9 4.5-9 4.6z M3 12l9 4.5 9-4.5 M3 17l9 4.5 9-4.5",
   down:"m7 10 5 5 5-5",
   right:"m10 7 5 5-5 5",

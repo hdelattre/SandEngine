@@ -43,8 +43,15 @@ async function test() {
     await wait();await wait();
     const root=doc.documentElement;
     check(root.scrollWidth===w && root.scrollHeight===h,"Viewport overflow "+w+" × "+h+" → "+root.scrollWidth+" × "+root.scrollHeight);
-    const nodes=Array.from(doc.querySelectorAll("header button, #brushControl button, .zoom button, #viewBtn, #particleMoreBtn"));
+    const nodes=Array.from(doc.querySelectorAll("header button, #brushControl button, .zoom button, .view button, #particleMoreBtn"));
     const rects=nodes.map(n=>n.getBoundingClientRect());
+    for (const [buttonId,panel] of [["automataBtn","automata"],["soundBtn","mixer"]]) {
+      button(buttonId);
+      const box=get(panel).getBoundingClientRect();
+      check(box.x>=0 && box.right<=w && box.bottom<=h && box.height>0,"Panel clipped at "+w);
+      check(get(panel).scrollWidth===get(panel).clientWidth,"Panel too wide at "+w);
+      button(buttonId);
+    }
     rects.forEach((r,i)=>{
       if(!r.width)return;
       check(r.left>=0 && r.right<=w+1,"Clipped "+nodes[i].id+" at "+w);
@@ -84,11 +91,30 @@ async function test() {
   check(get("library").childElementCount===1,"Keep stamp");
   key("d");
   log("✓ Blueprint selection, transforms, and session library");
-  button("settingsBtn");
+  key("g");
+  check(!get("automata").hidden && !doc.querySelector("dialog[open]"),"Automata shortcut");
+  check(get("patterns").children.length===3,"Life patterns unavailable");
+  select("golRate","8");
+  check(get("golRate").nextElementSibling.textContent==="Every 8 ticks","Life speed feedback");
+  button("golMode");
+  await until(()=>get("automataName").textContent==="Life");
+  button("golMode");
+  await until(()=>get("automataName").textContent==="Automata");
+  get("rules").querySelector('[data-rule="90"]').click();
+  check(get("caRule").value==="90","Rule preset");
   get("caMode").click();
-  await until(()=>win.performance.getEntriesByType("resource").some(r=>r.name.includes("shaders-wolfram")));
-  await wait();await wait();
-  get("settings").close();
+  await until(()=>get("automataName").textContent==="Rule 90");
+  key("Escape");
+  check(get("automata").hidden,"Close automata");
+  button("soundBtn");
+  const water=get("waterLevel");
+  water.value=18;
+  water.dispatchEvent(new Event("input"));
+  check(water.nextElementSibling.textContent==="18%","Mixer feedback");
+  button("resetMix");
+  check(water.value===water.defaultValue && !get("sound").checked,"Reset enabled sound");
+  button("soundBtn");
+  log("✓ Live automata panel, intervals, rule presets, mixer levels and reset");
   button("stepBtn");
   await wait();
   button("undo");
@@ -110,6 +136,7 @@ async function test() {
     button("stepBtn");
     await wait();
     check(!get("caMode").checked,"Emitter carried into "+id);
+    check(get("automataBtn").disabled===["circuit-lab","circuit-forge","circuit-counter","steam-elevator"].includes(id),"Level controls "+id);
     noError();
   }
   log("✓ World switching and stepping including poster conversion");
