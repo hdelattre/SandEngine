@@ -103,6 +103,60 @@ async function run() {
     install();steps(1);
     assert(countId(P.GLASS)===1 && countId(P.FIRE)===1);
   });
+  await test("Clouds respond to temperature and salt thaws snow without overheating",({hline,dot,box},install)=>{
+    hline(P.CLOUD,3,23,32);
+    hline(cell(P.CLOUD,{initialTemp:72}),36,57,32);
+    box(26,8,28,11);
+    dot(P.SNOW,27,9);
+    dot(P.SALT,27,10);
+    install();steps(80);
+    assert(countId(P.WATER)>0 && countId(P.SNOW)>0);
+    const {state,energy}=readCells(sim,27,9,1,1);
+    assert(state[0]===P.BRINE && temperature(state[0],energy[0]+256*energy[1])<150);
+  });
+  await test("Quenching lava and boiling brine produce separate solid and vapor cells",({box,dot},install)=>{
+    box(10,8,12,12);
+    dot(P.LAVA,11,9);dot(P.WATER,11,10);
+    box(20,8,22,12);
+    dot(cell(P.BRINE,{initialTemp:250}),21,9);
+    install();steps(3);
+    assert(countId(P.BASALT)===1 && countId(P.STEAM)===2 && countId(P.SALT)===1);
+  });
+  await test("Flower growth needs moisture and terminates at the petals",({dot,hline},install)=>{
+    hline(P.MOSS,3,60,4);
+    dot(P.SEED,12,5);dot(P.SEED,40,5);
+    dot(P.MUD,40,4);
+    install();steps(125);
+    assert(at(12,5).id===P.SEED && at(40,5).id===P.STEM);
+    const petals=countId(P.BLOOM);
+    assert(petals>4);
+    steps(100);assert(countId(P.BLOOM)===petals);
+  });
+  await test("Fireworks launch, branch, replay from a save and fade completely",async()=>{
+    sim.setWorldSize(144,144);
+    sim.paintCircle(72,28,paint(P.FIREWORK),0);
+    steps(5);assert(at(72,33).id===P.FIREWORK);
+    sim.clear();
+    sim.paintCircle(72,72,paint(P.STAR),0);
+    steps(24);
+    const scene=readCells(sim);
+    let heads=0;
+    for(let i=0;i<scene.state.length;i+=4)
+      if(scene.state[i]===P.STAR && scene.state[i+2]>=32)heads++;
+    assert(heads===20,"Lost rays "+heads);
+    const saved=decodeWorld(await saveWorld(sim).arrayBuffer());
+    steps(18);const later=readCells(sim);
+    await loadWorld(sim,saved);steps(18);exact(later,readCells(sim));
+    steps(60);assert(countId(P.STAR)===0);
+  });
+  await test("Dispenser rotates without losing its output or cadence",()=>{
+    const g=grid(3,3);
+    g.dot(cell(P.DISPENSER,{data:P.SAND,flags:4*7+1}),1,1);
+    const turned=transform(g.cells);
+    putCells(sim,turned,18,23);
+    assert(at(19,24).flags===30 && at(19,24).data===P.SAND);
+    steps(32);assert(countId(P.SAND)===4);
+  });
   await test("Generated terrain repeats for the same seed",()=>{
     const a=caverns(775);
     exact(a,caverns(775));
@@ -247,6 +301,11 @@ async function run() {
       sim.setWorldSize(width,height);
       sim.seed=level.seed;
       putCells(sim,level.build(),0,0,false,true);
+      const goal=level.goal;
+      if (["first-bloom","icebreaker","fireline","waxworks"].includes(level.id)) {
+        steps(300);
+        assert(at(goal.x,goal.y).id!==goal.wantId,"Solved without input");
+      }
       let budget=level.budget;
       function place(id,x0,x1,y) {
         assert(level.allowedPaintIds.includes(id));
@@ -258,11 +317,21 @@ async function run() {
         place(P.CIRCUIT_WIRE,23,76,26);
         for(const x of [31,47,63]) place(P.RELAY,x,x,26);
         place(P.CIRCUIT_LAMP,77,77,26);
+      } else if(level.id==="first-bloom") {
+        place(P.STONE,26,32,39);
+        place(P.STONE,54,62,32);
+      } else if(level.id==="icebreaker") {
+        place(P.SALT,37,68,35);
+      } else if(level.id==="fireline") {
+        place(P.FUSE,39,50,27);
+        place(P.FUSE,13,23,27);
+      } else if(level.id==="waxworks") {
+        place(P.CIRCUIT_WIRE,41,48,41);
+        place(P.CIRCUIT_WIRE,56,63,10);
       } else {
         place(P.STONE,25,43,53);
         place(P.STONE,70,85,30);
       }
-      const goal=level.goal;
       let stable=0;
       for (let i=0;i<240 && stable<goal.stableChecks;i++) {
         steps(6);

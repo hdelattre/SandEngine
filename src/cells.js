@@ -28,7 +28,7 @@ export function cell(id, options) {
 }
 
 const defaults = Array.from({length: 256}, (_, id) => cell(id));
-export const directional = new Set([P.CIRCUIT_NOT, P.RELAY, P.THERMOSTAT, P.WATER_SENSOR, P.PRESSURE_SENSOR, P.FAN, P.PUMP, P.SPRING, P.VENT]);
+export const directional = new Set([P.CIRCUIT_NOT, P.RELAY, P.THERMOSTAT, P.WATER_SENSOR, P.PRESSURE_SENSOR, P.FAN, P.PUMP, P.SPRING, P.VENT, P.DISPENSER]);
 
 export function allocate(width, height) {
   const size = width * height * 4;
@@ -98,7 +98,11 @@ export function transform(cells, mirror = false) {
         const dir = ((flags >> 6) + 1) % 4;
         flags = (flags & 63) | (((turn(dir,4)+3)%4) << 6);
       }
-      if (id === P.PLANT) flags = (flags & ~7) | turn(flags & 7, 8);
+      if (id === P.PLANT || id === P.FIREFLY) flags = (flags & ~7) | turn(flags & 7, 8);
+      if (id === P.STAR && state[i+2]>32) {
+        const ray=flags&31, lane=ray%5;
+        flags=(flags&224) | (turn(Math.floor(ray/5),4)*5+(mirror?4-lane:lane));
+      }
       if (id === P.BOT || id === P.GLIDER) flags = (flags & ~15) | turn(flags & 15,16);
       out.state[j] = id;
       out.state[j+1] = state[i+1];

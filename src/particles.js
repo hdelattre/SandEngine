@@ -49,6 +49,18 @@ export const Particle = /** @type {const} */ ({
   BASALT: 45,
   MOSS: 46,
   CRYSTAL: 47,
+  SNOW: 48,
+  CLOUD: 49,
+  SEED: 50,
+  STEM: 51,
+  BLOOM: 52,
+  FIREFLY: 53,
+  FUSE: 54,
+  FIREWORK: 55,
+  STAR: 56,
+  DISPENSER: 57,
+  WAX: 58,
+  MELTED_WAX: 59,
 });
 
 export const ParticleFlag = /** @type {const} */ ({
@@ -332,6 +344,23 @@ export function createParticleDefs() {
   fixed(Particle.MOSS, "Moss", [84, 174, 93], 42, ParticleFlag.FLAMMABLE);
   fixed(Particle.CRYSTAL, "Crystal", [79, 235, 201], 95);
   fixed(Particle.BASALT, "Basalt", [57, 58, 75], 110);
+  fixed(Particle.CLOUD, "Cloud", [159, 173, 213], 22);
+  const organic = ParticleFlag.FLAMMABLE | ParticleFlag.DISSOLVABLE;
+  fixed(Particle.STEM, "Sprout", [122, 197, 68], 55, organic);
+  fixed(Particle.BLOOM, "Blossom", [250, 109, 158], 35, organic);
+  fixed(Particle.FUSE, "Fuse", [216, 113, 57], 45);
+  fixed(Particle.FIREWORK, "Firework", [255, 201, 86], 60);
+  fixed(Particle.STAR, "Starburst", [255, 139, 215], 2);
+  fixed(Particle.DISPENSER, "Dispenser", [178, 131, 223]);
+  fixed(Particle.WAX, "Wax", [255, 219, 155], 140);
+  defs[Particle.MELTED_WAX] = makeDef(Particle.MELTED_WAX, { name: "Liquid wax", color: [255, 172, 53],
+    density: 154, conductivity: 164, mobility: 107, flags: ParticleFlag.LIQUID | ParticleFlag.FLAMMABLE });
+  defs[Particle.SNOW] = makeDef(Particle.SNOW, { name: "Snow", color: [228, 243, 255],
+    density: 146, conductivity: 49, mobility: 74, flags: ParticleFlag.POWDER });
+  defs[Particle.SEED] = makeDef(Particle.SEED, { name: "Seed", color: [189, 120, 58],
+    density: 194, conductivity: 57, mobility: 237, flags: ParticleFlag.POWDER | organic });
+  defs[Particle.FIREFLY] = makeDef(Particle.FIREFLY, { name: "Firefly", color: [246, 255, 130],
+    density: 128, conductivity: 34, mobility: 55, flags: ParticleFlag.GAS });
   defs[Particle.POWDER] = makeDef(Particle.POWDER, { name: "Flash powder", color: [185, 145, 172],
     density: 209, conductivity: 65, mobility: 253, flags: ParticleFlag.POWDER });
   defs[Particle.GRAVEL] = makeDef(Particle.GRAVEL, { name: "Gravel", color: [137, 128, 122],
@@ -401,6 +430,17 @@ export function defaultCellForParticle(id) {
       return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 180, flags: 0 };
     case Particle.ICE:
       return { initialTemp: 90, data: 0, flags: 0 };
+    case Particle.SNOW:
+      return { initialTemp: 105, data: 0, flags: 0 };
+    case Particle.MELTED_WAX:
+      return { initialTemp: 180, data: 0, flags: 0 };
+    case Particle.STEM:
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 13, flags: 0 };
+    case Particle.STAR:
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 32, flags: 0 };
+    case Particle.DISPENSER:
+      // Output material in data. High six bits of flags store the interval minus one.
+      return { initialTemp: DEFAULT_AMBIENT_TEMP, data: Particle.SAND, flags: (8-1)*4+2 };
     case Particle.BRINE:
       return { initialTemp: DEFAULT_AMBIENT_TEMP, data: 120, flags: 0 };
     case Particle.SPARK:
@@ -521,6 +561,14 @@ export function createThermalDefs() {
       latentFusion,
       latentVaporization,
     };
+  }
+  // Loose snow melts like ice. Refreezing the resulting water makes solid ice.
+  defs[Particle.SNOW] = { ...defs[Particle.ICE], solidId: Particle.SNOW };
+
+  // Only two phases. The vapor slot aliases the liquid, which burns at high heat.
+  for (const id of [Particle.WAX,Particle.MELTED_WAX]) {
+    defs[id] = { ...defs[id], meltTemp: 153, latentFusion: 448,
+      solidId: Particle.WAX, liquidId: Particle.MELTED_WAX, gasId: Particle.MELTED_WAX };
   }
 
   // Lava: high heat capacity, but keep it single-phase for now (crusting remains special-cased).

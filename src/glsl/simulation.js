@@ -1,6 +1,8 @@
 import { IDS, MAKE_CELL, THERMAL, PHASES } from "./common.js";
 import { DEFAULT_CIRCUIT_CLOCK_COUNTDOWN } from "../particles.js";
 import { FIELD_UPDATE } from "./field.js";
+import { GARDEN } from "./garden.js";
+import { FIREWORKS } from "./fireworks.js";
 
 const CORE = `#version 300 es
 precision highp float;
@@ -220,6 +222,10 @@ void agentPaintCell(uint paintId, out uint id, out uint temp, out uint data, out
 `;
 
 export const FIELD_FRAG = `${CORE}
+const ivec2 DIRS[4] = ivec2[4](ivec2(0,1),ivec2(1,0),ivec2(0,-1),ivec2(-1,0));
+${GARDEN}
+${FIREWORKS}
+
 uint circuitClamp15(uint p) {
   return min(15u, p);
 }
@@ -721,6 +727,10 @@ void selfUpdate(ivec2 c, inout uvec4 s, inout uint e, uint salt) {
     if (id == P_COOLER && data != 0u) e = energyForTemp(id, 55u);
   } else if (id == P_VENT) {
     e = energyForTemp(id, 250u);
+  } else if (id>=P_SEED && id<=P_FIREFLY) {
+    gardenUpdate(c,id,data,meta,e);
+  } else if (id>=P_FUSE && id<=P_STAR) {
+    fireworkUpdate(c,id,data,meta,e);
   }
 
   // Open top boundary: gases/energy vent out of the world.
@@ -989,8 +999,27 @@ void main() {
 
   uint aId = a.r;
   uint bId = b.r;
+  // A firefly can drift in any direction without buoyancy. Only exchange
+  // with air, keeping the pressure and velocity field at each location.
+  if ((aId==P_FIREFLY && bId==P_EMPTY) || (bId==P_FIREFLY && aId==P_EMPTY)) {
+    bool fromA = aId==P_FIREFLY;
+    uint dir = (fromA ? a.a : b.a)&7u;
+    bool fly = botDir8Vec(dir)==(fromA ? u_dir : -u_dir) &&
+      randByte(uvec2(aC),305u+u_passSalt)<127u;
+    outState = (isA!=fly) ? a : b;
+    outState.g = isA ? a.g : b.g;
+    outEnergy = packEnergyKeepBA((isA!=fly) ? aE : bE,isA ? aE4.ba : bE4.ba);
+    return;
+  }
   uint aTemp = tempFromEnergy(aId, aE);
   uint bTemp = tempFromEnergy(bId, bE);
+  // Evaporation needs a free cell directly above the brine. Use one
+  // disjoint pair for both products, even on a crowded boiling surface.
+  if (aId==P_EMPTY && bId==P_BRINE && bTemp>=215u && u_dir.x==0) {
+    outState = uvec4(isA ? P_STEAM : P_SALT,isA ? a.g : b.g,0u,0u);
+    outEnergy = packEnergyKeepBA(energyForTemp(outState.r,bTemp),isA ? aE4.ba : bE4.ba);
+    return;
+  }
   uint aData = a.b;
   uint bData = b.b;
   uint aMeta = a.a;
@@ -1057,19 +1086,24 @@ void main() {
       bData = 200u;
     }
 
-    // Salt dissolves into water -> brine (brine.data is salinity).
-    if (aId == P_SALT && bId == P_WATER) {
+    // Salt thaws frozen water. Re-encode the solvent's temperature since
+    // brine and water have different heat capacities and latent heats.
+    if (aId == P_SALT && (bId == P_WATER || bId == P_ICE || bId == P_SNOW)) {
       aId = P_EMPTY;
       aE = energyForTemp(P_EMPTY, u_ambientTemp);
       aTemp = u_ambientTemp;
       bId = P_BRINE;
-      bData = bData > 120u ? bData : 120u;
-    } else if (bId == P_SALT && aId == P_WATER) {
+      bE = energyForTemp(P_BRINE,bTemp);
+      bData = 120u;
+      bMeta = 0u;
+    } else if (bId == P_SALT && (aId == P_WATER || aId == P_ICE || aId == P_SNOW)) {
       bId = P_EMPTY;
       bE = energyForTemp(P_EMPTY, u_ambientTemp);
       bTemp = u_ambientTemp;
       aId = P_BRINE;
-      aData = aData > 120u ? aData : 120u;
+      aE = energyForTemp(P_BRINE,aTemp);
+      aData = 120u;
+      aMeta = 0u;
     } else if (aId == P_SALT && bId == P_BRINE) {
       if (bData < 250u) {
         aId = P_EMPTY;
@@ -1083,6 +1117,19 @@ void main() {
         bE = energyForTemp(P_EMPTY, u_ambientTemp);
         bTemp = u_ambientTemp;
         aData = min(255u, aData + 40u);
+      }
+    }
+
+    // Quenching forms a dark crust. Both fragments see the same pair,
+    // so a single drop can only solidify one cell of lava.
+    if ((aId==P_LAVA && bId==P_WATER) || (bId==P_LAVA && aId==P_WATER)) {
+      bool topLava = aId==P_LAVA;
+      if ((topLava ? aTemp : bTemp)>160u) {
+        aId = topLava ? P_BASALT : P_STEAM;
+        bId = topLava ? P_STEAM : P_BASALT;
+        aE = energyForTemp(aId,topLava ? 154u : 225u);
+        bE = energyForTemp(bId,topLava ? 225u : 154u);
+        aData = bData = aMeta = bMeta = 0u;
       }
     }
 
@@ -1535,7 +1582,15 @@ void main() {
 
         // Liquids push sideways more aggressively under "head" (simple pressure proxy).
         // Only level sideways when the liquid can't fall straight down.
-        if (!aPowder && hasFlag(bF, FLAG_LIQUID) && aDisplaceable) {
+        if ((aId==P_SNOW && bId==P_EMPTY) || (bId==P_SNOW && aId==P_EMPTY)) {
+          ivec2 from = aId==P_SNOW ? aC : bC;
+          float breeze = (aId==P_SNOW ? 1.0 : -1.0)*windAvg.x;
+          if (from.y>0 && loadState(from-ivec2(0,1)).r==P_EMPTY &&
+              float(randByte(uvec2(aC),311u))<55.0+breeze*170.0) {
+            uvec4 tmp = a; a = b; b = tmp;
+            uint tmpE = aE; aE = bE; bE = tmpE;
+          }
+        } else if (!aPowder && hasFlag(bF, FLAG_LIQUID) && aDisplaceable) {
           if (canFallDown(bC, bId, bP, bF)) {
             // no sideways move while falling
           } else {

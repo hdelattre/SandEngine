@@ -131,12 +131,14 @@ async function test() {
   await wait();
   check(get("timeline").hidden && get("playPauseBtn").title.includes("Pause"),"Resume");
   log("✓ Automata, undo, redo, scrub, and resume");
-  for (const id of ["circuit-lab","circuit-forge","circuit-counter","steam-elevator","tideworks","poster","falls","blank"]) {
+  const levels=["circuit-lab","circuit-forge","circuit-counter","steam-elevator","first-bloom","icebreaker","fireline","waxworks"];
+  for (const id of [...levels,"tideworks","poster","falls","lantern-bay","aurora-ridge","bloom-hollow","blank"]) {
     await changeScene(id);
     button("stepBtn");
     await wait();
     check(!get("caMode").checked,"Emitter carried into "+id);
-    check(get("automataBtn").disabled===["circuit-lab","circuit-forge","circuit-counter","steam-elevator"].includes(id),"Level controls "+id);
+    check(get("automataBtn").disabled===levels.includes(id),"Level controls "+id);
+    if(id==="lantern-bay") check(!get("colorWrap").hidden && get("brushSize").value==="1","Firework brush");
     noError();
   }
   log("✓ World switching and stepping including poster conversion");
@@ -171,6 +173,11 @@ async function test() {
   await until(()=>get("worldName").textContent==="Loaded world");
   check(get("resSelect").value==="176x99" && get("day").value==="25","File metadata");
   check(get("playPauseBtn").title.includes("Play"),"Loaded world must start paused");
+  engine.board="lantern-bay";
+  engine.backdrop=document.createElement("canvas");
+  drop(new win.File([saveWorld(engine)],"bay.sand"));
+  await until(()=>get("levelHint").textContent.includes("firework"));
+  check(get("sky").checked && !get("mission").hidden,"Saved landscape did not return");
   drop(new win.File(["partial"],"broken.sand"));
   await until(()=>get("hintStatus").textContent.includes("Invalid"));
   check(get("worldName").textContent==="Loaded world","Invalid file replaced world");

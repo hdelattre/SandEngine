@@ -214,7 +214,8 @@ export const MAX_FILE_SIZE = MAX_CELLS * 8 + 131072;
 // If packing would not save space the original bytes are stored instead.
 export function saveWorld(sim) {
   const { width, height, state, energy } = readCells(sim);
-  const display={sky:Boolean(sim.backdrop),caverns:sim.board==="caverns",lit:sim.lit,day:Math.round(sim.daylight*100),relief:sim.reliefMode};
+  const display={sky:Boolean(sim.backdrop),landscape:sim.board,caverns:sim.board==="caverns",
+    lit:sim.lit,day:Math.round(sim.daylight*100),relief:sim.reliefMode};
   const a=packPlane(state);
   const b=packPlane(energy);
   const header = new TextEncoder().encode(JSON.stringify({

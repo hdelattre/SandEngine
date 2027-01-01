@@ -19,10 +19,26 @@ Open [SandEngine](http://127.0.0.1:8000/) in a WebGL2 browser with hardware acce
 ## Try these first
 
 - **Cinder Falls** starts running immediately. Right-drag through the stone between the water and lava. Pause, rewind, change the channel, and try again. The sky and distant mountains are scenery. The foreground is editable.
+- [**Lantern Bay**](http://127.0.0.1:8000/?world=lantern-bay) runs a fireworks show from six dispensers on the bridge. Click to launch your own or draw walls to shape a burst. The lanterns use colored crystals.
+- [**Aurora Ridge**](http://127.0.0.1:8000/?world=aurora-ridge) has a snowbound cabin, an observatory and a steam vent. Salt the snow, open the glass dam or tunnel from the lake to the lava.
+- [**Bloom Hollow**](http://127.0.0.1:8000/?world=bloom-hollow) grows wildflowers in a suspended nursery. Water the dry seeds beneath the mushrooms, then lower daylight to see the fireflies.
 - **Tideworks** is a working pump station. Open the world menu at the top left. Watch the intake fill, follow the red signal, then press **T** to see the boiler and condenser. Try cutting a wire and undoing the cut.
 - **Caverns** generates terrain from a seed. Try [seed 4207](http://127.0.0.1:8000/?world=caverns&seed=4207). Change the seed in Worlds for a different valley.
 - **Blueprints** includes six working designs. Place the glass capsule, select the thermometer tool, and heat the powder. Turn on the pressure view to see the wave.
-- **Circuit Showcase** and **Circuit Counter** demonstrate logic and timing. **Circuit Forge** and **Steam Elevator** are challenges with a cell budget. Click the question mark beside the objective for hints.
+- **Circuit Showcase** and **Circuit Counter** demonstrate logic and timing. The six challenges in Worlds each have a cell budget. Click the question mark beside the objective for hints.
+
+### Reactions to try
+
+| Challenge | Experiment |
+| --- | --- |
+| [First Bloom](http://127.0.0.1:8000/?world=first-bloom) | Water seeds on dirt, sand or moss. Mud starts them growing immediately. |
+| [Icebreaker](http://127.0.0.1:8000/?world=icebreaker) | Thaw snow or ice with salt. Boil the brine in an open pan to recover salt. |
+| [Fireline](http://127.0.0.1:8000/?world=fireline) | Light a fuse with power, a spark or fire. Each link takes five ticks to burn. |
+| [Waxworks](http://127.0.0.1:8000/?world=waxworks) | Melt wax and cool it into a new shape. Liquid wax can catch fire. |
+| [Circuit Forge](http://127.0.0.1:8000/?world=circuit-forge) | Use repeaters to send power to a lamp and melt ice. |
+| [Steam Elevator](http://127.0.0.1:8000/?world=steam-elevator) | Route steam into a cold chamber and collect the water. |
+
+Select **Cloud** in Gases to paint a rain or snow cloud. Heat or cool the cloud to switch its precipitation. **Dispenser** in Machines emits your choice of particle every 1–64 ticks. Press **Q** to aim it. **Firework** and **Starburst** in Energy share a color control. Fireworks rise before bursting, while starbursts open immediately.
 
 Use the controls at the top right of the canvas while the simulation runs.
 

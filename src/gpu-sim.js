@@ -618,6 +618,7 @@ export class GpuSim {
         sky: getUniform("u_sky"),
         light: getUniform("u_light"),
         scenic: getUniform("u_scenic"),
+        waterline: getUniform("u_waterline"),
         day: getUniform("u_day"),
         time: getUniform("u_time"),
       },
@@ -1345,6 +1346,7 @@ export class GpuSim {
     if (u.time) gl.uniform1f(u.time, this.tick % 65536);
     if (u.day) gl.uniform1f(u.day, this.daylight);
     if (u.scenic) gl.uniform1i(u.scenic, this.backdrop ? 1 : 0);
+    if (u.waterline) gl.uniform1f(u.waterline,this.backdrop?.waterline ?? 0);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this._srcTex());

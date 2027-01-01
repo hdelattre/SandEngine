@@ -20,8 +20,6 @@ uint conduct(ivec2 c, uint id, uint e) {
   return uint(int(e) + clamp(flux, -min(int(e),65535-int(e2)), min(int(e2),65535-int(e))));
 }
 
-const ivec2 DIRS[4] = ivec2[4](ivec2(0,1),ivec2(1,0),ivec2(0,-1),ivec2(-1,0));
-
 // A powered pump exchanges a liquid/gas behind the intake with air in
 // front. The axis and two-cell pairing prevent two pumps claiming one cell.
 bool pumpSwap(ivec2 c, uvec4 s, out ivec2 other) {
@@ -72,6 +70,17 @@ void main() {
     }
     if (max(abs(face.x-face.z),abs(face.y-face.w)) > 105.0) s.r = P_GRAVEL;
   }
+  // A fading trail must not block a later ray, especially directly below
+  // a rising rocket. Solid walls still stop both rockets and sparks.
+  if (oldId==P_STAR && s.b<32u) {
+    for (int i=0; i<4; ++i) {
+      ivec2 q = c+DIRS[i];
+      if (!inBounds(q)) continue;
+      uvec4 n = loadState(q);
+      if (n.r==P_STAR && n.b>=32u) launchInto(q,-DIRS[i],n,s,e);
+      if (s.b>=32u) break;
+    }
+  }
   if (loadProps(s.r).a == 0u) {
     s.g = 0u;
     outState = s;
@@ -105,12 +114,25 @@ void main() {
     if (!inBounds(q)) continue;
     uvec4 nearCell = loadState(q);
     uint id = nearCell.r;
-    if (id == P_FIRE || id == P_SPARK || id == P_LAVA) ignite = true;
+    if (id == P_FIRE || id == P_SPARK || id == P_LAVA || (id==P_FUSE && nearCell.b==1u)) ignite = true;
     if (id == P_DRAIN && isFluid(loadProps(s.r).b) && (nearCell.b==0u || s.r==nearCell.b)) {
       drain = drain || (u_tick % max(1u,nearCell.a))==0u;
     }
     if (id == P_HEATER && nearCell.b != 0u) addHeat(e,s.r,24u);
     if (id == P_COOLER && nearCell.b != 0u) removeHeat(e,s.r,22u);
+    if (s.r==P_EMPTY && id>=P_CLOUD && id<=P_DISPENSER) {
+      if (id<=P_BLOOM) growInto(q,-d,nearCell,s,e);
+      else if (id==P_FIREWORK || id==P_STAR) launchInto(q,-d,nearCell,s,e);
+      else if (id==P_DISPENSER && circuitDir4Delta(nearCell.a)==-d) {
+        uint interval = (nearCell.a>>2u)+1u;
+        // Stagger a row of outlets without keeping a separate clock.
+        if ((u_tick+uint(q.x*37+q.y*11))%interval==0u) {
+          uint t;
+          makeCell(nearCell.b,s,t);
+          e = energyForTemp(s.r,t);
+        }
+      }
+    }
     if (id == P_SPRING || id == P_VENT || id == P_FAN) {
       if (circuitDir4Delta(nearCell.a) == -d) {
         if (id == P_FAN && nearCell.b != 0u) jet = -vec2(d)*127.0;
@@ -140,7 +162,9 @@ void main() {
   v = v * 0.93 + 0.135 * laplaceV - 0.30 * grad;
   if (s.r == P_POWDER && (ignite || tempFromEnergy(s.r,e) > 185u)) {
     pressure = 255.0;
-    s = uvec4(P_FIRE,0u,22u,0u);
+    // Keep the flash on the grain for one tick so it can ignite its
+    // neighbors before the surrounding air carries it away.
+    s = uvec4(P_FIRE,0u,22u,2u);
     e = energyForTemp(P_FIRE,255u);
   } else if (s.r == P_STEAM) {
     pressure += oldId == P_WATER ? 95.0 : 4.0;

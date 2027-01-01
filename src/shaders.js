@@ -192,7 +192,12 @@ void main() {
         uint curTemp = tempFromEnergy(curId, unpackEnergy(curE));
 
         // Meaningful single-cell interactions for "add" mode.
-        if (s.r == P_FIRE && (curId == P_PLANT || curId == P_OIL)) {
+        if ((s.r==P_FIRE || s.r==P_SPARK) && curId==P_FUSE) {
+          nextCell.b = 5u;
+          nextTemp = curTemp;
+          changed = true;
+        } else if (s.r == P_FIRE && (curId == P_PLANT || curId == P_OIL || curId==P_WOOD ||
+            curId==P_MOSS || curId==P_SEED || curId==P_STEM || curId==P_BLOOM || curId==P_MELTED_WAX)) {
           nextCell = uvec4(P_FIRE, 0u, 80u, 10u);
           nextTemp = max(curTemp, 245u);
           changed = true;
@@ -204,9 +209,9 @@ void main() {
           nextCell = uvec4(P_SMOKE, 0u, 90u, 0u);
           nextTemp = min(curTemp, 185u);
           changed = true;
-        } else if (s.r == P_SALT && curId == P_WATER) {
+        } else if (s.r == P_SALT && (curId == P_WATER || curId==P_SNOW || curId==P_ICE)) {
           nextCell = uvec4(P_BRINE, 0u, 120u, 0u);
-          nextTemp = (curTemp + u_paintTemp) >> 1;
+          nextTemp = curTemp;
           changed = true;
         } else if (s.r == P_SPARK && curId == P_WIRE) {
           nextCell.b = min(255u, nextCell.b + 120u);

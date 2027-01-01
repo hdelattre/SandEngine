@@ -163,12 +163,25 @@ input[type=checkbox] {width:16px;height:16px;cursor:pointer}
 }
 .choices button {justify-content:flex-start;flex:1 0 42%;height:42px}
 .choices button[aria-pressed=true] {border-color:#ddac50;background:#372f20;color:var(--gold)}
+#worlds {width:min(555px,94%)}
+#worlds .choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+#sceneList button::before {content:"";height:9px;width:9px;border-radius:50%;background:var(--swatch,#939bab)}
+[data-scene="falls"] {--swatch:#ff8540}
+[data-scene="lantern-bay"] {--swatch:#ff749a}
+[data-scene="aurora-ridge"] {--swatch:#77deff}
+[data-scene="bloom-hollow"] {--swatch:#8bd86f}
+[data-scene="tideworks"] {--swatch:#46b9a7}
+@media(max-width:480px){
+  #worlds .choices {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #worlds .choices button {font-size:12px;padding:0 7px;gap:5px}
+}
 #rates button {flex:1 0 27%;justify-content:center}
 .fileRow svg {width:16px}
 #picker {width:min(770px,95%);overflow:hidden}
 #particleSearch {width:100%;height:40px;padding-left:14px;font-size:14px}
 #particleGrid {display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:7px;overflow:auto;max-height:min(54vh,530px);padding:4px;margin:14px -4px 0;scrollbar-width:thin}
 #particleGrid .tile {font-size:11px}
+#particleHotbar .tile {min-width:max-content}
 #details {min-height:41px}
 #library {margin-top:12px}
 #library button {height:76px;flex-direction:column}

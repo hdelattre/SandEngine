@@ -1,7 +1,7 @@
 // @ts-check
 
 import { Particle } from "./particles.js";
-import { grid } from "./cells.js";
+import { cell, grid } from "./cells.js";
 
 /** @typedef {import('./types.js').SimSize} SimSize */
 
@@ -11,6 +11,10 @@ export const LEVEL_ID = /** @type {const} */ ({
   CIRCUIT_LAB: "circuit-lab",
   CIRCUIT_FORGE: "circuit-forge",
   CIRCUIT_COUNTER: "circuit-counter",
+  FIRST_BLOOM: "first-bloom",
+  ICEBREAKER: "icebreaker",
+  FIRELINE: "fireline",
+  WAXWORKS: "waxworks",
 });
 
 /**
@@ -56,12 +60,151 @@ export function createLevels() {
       build: () => grid(1, 1).cells,
     },
     createCircuitLabLevel(),
-    createCircuitForgeLevel(),
     createCircuitCounterLevel(),
+    firstBloom(),
+    icebreaker(),
+    fireline(),
+    waxworks(),
+    createCircuitForgeLevel(),
     createSteamElevatorLevel(),
   ];
 
   return levels;
+}
+
+/** @returns {LevelDef} */
+function firstBloom() {
+  const size={width:104,height:59};
+  const {STONE,MOSS,SEED,STEM,BASALT,SPRING,WOOD,CRYSTAL}=Particle;
+  return {
+    id:LEVEL_ID.FIRST_BLOOM, name:"First Bloom", size, seed:731,
+    allowedPaintIds:[STONE],budget:19,brush:1,material:STONE,
+    goal:{x:82,y:17,wantId:STEM,stableChecks:4},
+    hints:[
+      "Repair the aqueduct so the seed grows through the gold square.",
+      "The spring flows to the right. Seal the two breaks in the floor with stone.",
+      "Use the line tool between the pairs of crystals. Leave the final drop open so water can reach the moss.",
+    ],
+    build:()=>{
+      const {cells,dot,fill,hline,vline}=grid(size.width,size.height);
+      fill(BASALT,8,6,17,43);
+      vline(STONE,17,35,47);
+      dot(cell(SPRING,{flags:1,data:4}),17,40);
+      for(const [x,end,y] of [[18,25,39],[33,44,39],[45,53,32],[63,76,32]]) {
+        fill(BASALT,x,y-2,end,y);
+        hline(STONE,x,end,y);
+        if (x!==18 && x!==45) dot(CRYSTAL,x,y-1);
+        if (end===25 || end===53) dot(CRYSTAL,end,y-1);
+        vline(WOOD,end-3,6,y-3);
+        vline(WOOD,end-2,6,y-3);
+      }
+      vline(STONE,45,33,38);
+      fill(BASALT,70,6,94,10);
+      hline(MOSS,70,94,11);
+      dot(SEED,82,12);
+      // Spill from an unrepaired section never floods the seed from below.
+      hline(Particle.DRAIN,2,101,3);
+      return cells;
+    }
+  };
+}
+
+/** @returns {LevelDef} */
+function icebreaker() {
+  const size={width:104,height:59};
+  const {SALT,BRINE,BASALT,SNOW,GLASS,STONE,OIL}=Particle;
+  return {
+    id:LEVEL_ID.ICEBREAKER, name:"Icebreaker", size, seed:401,
+    allowedPaintIds:[SALT],budget:36,brush:1,material:SALT,
+    goal:{x:52,y:11,wantId:BRINE,stableChecks:5},
+    hints:[
+      "Thaw the snow and collect brine under the oil.",
+      "Sprinkle salt on the white bank. The brine is heavier than both the snow and the oil.",
+      "Use the line tool to draw a row of salt above the snow. Follow the blue drops as they sink into the funnel.",
+    ],
+    build:()=>{
+      const {cells,fill,vline,hline}=grid(size.width,size.height);
+      fill(BASALT,29,6,75,10);
+      for(let x=33;x<=71;x++) {
+        const y=10+Math.floor(Math.abs(x-52)*.77);
+        vline(STONE,x,10,y);
+        vline(OIL,x,y+1,28);
+      }
+      for(const x of [32,72]) {
+        vline(GLASS,x,10,44);
+        hline(STONE,x-2,x+2,44);
+      }
+      fill(SNOW,33,29,71,34);
+      return cells;
+    }
+  };
+}
+
+/** @returns {LevelDef} */
+function fireline() {
+  const size={width:104,height:59};
+  const {CIRCUIT_POWER,FUSE,POWDER,STONE,BASALT,GLASS,GRAVEL}=Particle;
+  return {
+    id:LEVEL_ID.FIRELINE, name:"Fireline", size, seed:1301,
+    allowedPaintIds:[FUSE],budget:27,brush:1,material:FUSE,
+    goal:{x:81,y:9,wantId:GRAVEL,stableChecks:3},
+    hints:[
+      "Shatter the glass floor and catch a fragment in the gold square.",
+      "Connect the orange fuse to the red power source. Fire sets off the flash powder.",
+      "Complete the right-hand gap first, then draw back to the power source. Pressure breaks the glass above the chute.",
+    ],
+    build:()=>{
+      const {cells,dot,box,hline,vline,fill}=grid(size.width,size.height);
+      fill(BASALT,8,24,69,26);
+      dot(CIRCUIT_POWER,12,27);
+      hline(FUSE,24,38,27);
+      hline(FUSE,51,70,27);
+      for(const x of [12,31,56]) fill(STONE,x,9,x+2,23);
+      box(70,18,92,37,BASALT);
+      fill(POWDER,71,19,91,27);
+      dot(FUSE,70,27);
+      dot(GLASS,81,18);
+      for(const x of [80,82]) vline(STONE,x,8,17);
+      fill(BASALT,77,6,85,8);
+      return cells;
+    },
+  };
+}
+
+/** @returns {LevelDef} */
+function waxworks() {
+  const size={width:104,height:59};
+  const {BASALT,GLASS,HEATER,COOLER,WAX,CIRCUIT_POWER,CIRCUIT_WIRE}=Particle;
+  return {
+    id:LEVEL_ID.WAXWORKS,name:"Waxworks",size,seed:824,
+    allowedPaintIds:[CIRCUIT_WIRE],budget:20,brush:1,material:CIRCUIT_WIRE,
+    goal:{x:52,y:11,wantId:WAX,stableChecks:5},
+    hints:[
+      "Cast wax in the gold square. Connect the heater and the cooling plate.",
+      "Wire the left power source to the orange heater. The liquid wax will fall down the glass chute.",
+      "Complete the gap on the right to power the blue cooler. Switch to Temperature with T to see the heat transfer.",
+    ],
+    build:()=>{
+      const {cells,fill,dot,vline,hline}=grid(size.width,size.height);
+      fill(BASALT,38,35,65,38);
+      fill(Particle.EMPTY,52,35,52,38);
+      vline(WAX,52,39,42);
+      vline(GLASS,51,11,44);
+      vline(GLASS,53,11,44);
+      hline(BASALT,42,61,9);
+      hline(GLASS,50,54,10);
+      vline(HEATER,51,39,42);
+      dot(COOLER,52,10);
+      dot(CIRCUIT_POWER,37,41);
+      dot(CIRCUIT_POWER,67,10);
+      hline(CIRCUIT_WIRE,38,40,41);
+      hline(CIRCUIT_WIRE,49,50,41);
+      vline(CIRCUIT_WIRE,50,39,42);
+      hline(CIRCUIT_WIRE,53,55,10);
+      hline(CIRCUIT_WIRE,64,66,10);
+      return cells;
+    },
+  };
 }
 
 /**

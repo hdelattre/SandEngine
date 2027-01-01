@@ -1,8 +1,11 @@
 import { createEngine, materials } from "./engine.js";
-import { Particle as P } from "./particles.js";
+import { Particle as P, ParticleFlag } from "./particles.js";
 import { createLevels, LEVEL_ID } from "./levels.js";
 import { directional } from "./cells.js";
 import { cinderFalls, tideworks } from "./scenes.js";
+import { lanternBay, baySky } from "./landscapes/lantern-bay.js";
+import { auroraRidge, auroraSky } from "./landscapes/aurora-ridge.js";
+import { bloomHollow, forestSky } from "./landscapes/bloom-hollow.js";
 import { caverns } from "./terrain.js";
 import { eveningSky } from "./sky.js";
 import { History, putCells, saveWorld, loadWorld, decodeWorld, MAX_FILE_SIZE, MAX_CELLS } from "./world.js";
@@ -84,6 +87,9 @@ const isSandbox=()=>level===sandbox;
 const limited=()=>!isSandbox();
 const isAgent=()=>material===P.BOT||material===P.GLIDER;
 const isDirectional=()=>directional.has(material)||material===P.CIRCUIT_CLOCK_E||material===P.CIRCUIT_TOGGLE_E;
+const isBurst=()=>material===P.FIREWORK || material===P.STAR;
+const fineBrush=()=>isDirectional() || isAgent() || isBurst() || (material>=P.CIRCUIT_WIRE && material<=P.PUMP)
+  || [P.DRAIN,P.FUSE,P.SEED,P.STEM,P.FIREFLY].includes(material);
 const radius=()=>integer("brushSize",1,48)-1;
 const filter=()=>Number($("filter").value);
 const pausing=()=>busy || Boolean(activeDialog()) || !$("timeline").hidden;
@@ -141,9 +147,15 @@ function setupChrome() {
   }
   $("caPaintSelect").value=P.STONE;
   $("drainFilter").add(new Option("All fluids","0"));
-  for (const id of [P.WATER,P.STEAM,P.BRINE,P.OIL,P.LAVA,P.ACID,P.MUD,P.FIRE,P.SMOKE]) {
-    $("drainFilter").add(new Option(materials[id].name,String(id)));
+  for (const id of allIds) {
+    if (id===P.EMPTY) continue;
+    const {flags,name}=materials[id];
+    const fluid=flags & (ParticleFlag.LIQUID | ParticleFlag.GAS);
+    if (fluid) $("drainFilter").add(new Option(name,String(id)));
+    if (fluid || (flags & ParticleFlag.POWDER) || id===P.ICE || id===P.FIREWORK || id===P.STAR)
+      $("outputMaterial").add(new Option(name,String(id)));
   }
+  $("outputMaterial").value=P.FIREWORK;
   for(const b of document.querySelectorAll("[data-force]")) {
     b.onclick=()=>{force=b.dataset.force;syncTools()};
   }
@@ -310,9 +322,13 @@ function syncTools() {
   const interval=[P.DRAIN,P.SPRING,P.VENT].includes(material);
   $("drainWrap").hidden=material!==P.DRAIN;
   $("intervalWrap").hidden=!interval;
-  $("turn").hidden=material===P.DRAIN;
+  $("turn").hidden=!isDirectional() && !isAgent();
+  $("cloudWrap").hidden=material!==P.CLOUD;
+  $("colorWrap").hidden=!isBurst() && material!==P.CRYSTAL;
+  $("starColor").options[0].text=material===P.CRYSTAL ? "Jade" : "Surprise me";
+  $("outputWrap").hidden=$("dispenseWrap").hidden=material!==P.DISPENSER;
   $("clockWrap").hidden=material!==P.CIRCUIT_CLOCK_E;
-  const options=(isAgent()||isDirectional()||interval) && ["paint","line","circle","rect","fill"].includes(tool);
+  const options=(isAgent()||isDirectional()||interval||material===P.CLOUD||isBurst()||material===P.CRYSTAL) && ["paint","line","circle","rect","fill"].includes(tool);
   $("materialOptions").hidden=!options;
   $("trailWrap").hidden=$("drillWrap").hidden=!isAgent();
   const name=isAgent()?(autoHeading?"Auto":["N","NE","E","SE","S","SW","W","NW"][agentDirection>>1]):dirs[direction];
@@ -335,14 +351,13 @@ function setTool(next) {
 let normalSize=6;
 function selectMaterial(id) {
   if(!level.allowedPaintIds.includes(id))return;
-  const wasDevice=isAgent() || isDirectional() || (material>=P.CIRCUIT_WIRE && material<=P.PUMP) || material===P.DRAIN;
-  if(!wasDevice) normalSize=Number($("brushSize").value);
+  const wasFine=fineBrush();
+  if(!wasFine) normalSize=Number($("brushSize").value);
   material=id;
   palette.set(id);
   if(!["rect","line","circle","fill"].includes(tool)) tool="paint";
-  const device=isDirectional() || isAgent() || (id>=P.CIRCUIT_WIRE && id<=P.PUMP) || id===P.DRAIN;
-  if(device) $("brushSize").value=1;
-  else if(wasDevice) $("brushSize").value=normalSize;
+  if(fineBrush()) $("brushSize").value=1;
+  else if(wasFine) $("brushSize").value=normalSize;
   syncBrush();
   syncTools();
 }
@@ -371,9 +386,9 @@ function checkpoint() {
 }
 function restoreUI() {
   $("sky").checked=Boolean(sim.backdrop);
-  $("mission").hidden=isSandbox() && sim.board!=="tideworks";
+  $("mission").hidden=isSandbox() && sim.board!=="tideworks" && !landscapes.get(sim.board)?.hints;
   viewport.overlayDirty=true;
-  if(viewport.cover!==Boolean(sim.backdrop) && (scene==="falls" || scene==="caverns"))viewport.reset(Boolean(sim.backdrop));
+  if(viewport.cover!==Boolean(sim.backdrop) && (landscapes.has(scene) || scene==="caverns"))viewport.reset(Boolean(sim.backdrop));
   $("openEdges").checked=sim.openEdgesEnabled;
   syncAutomata(sim);
   viewport.dirty=true;
@@ -539,8 +554,26 @@ async function openFile(file) {
   } catch(e) {close();notify(e.message||"Could not open world")}
 }
 
+const landscapes = new Map([
+  ["falls",{name:"Cinder Falls",sky:eveningSky,build:cinderFalls,material:P.SAND}],
+  ["lantern-bay",{name:"Lantern Bay",sky:baySky,build:lanternBay,material:P.FIREWORK,hints:[
+    "Click above the bridge to launch a firework. Choose a color below.",
+    "The six dispensers on the bridge launch fireworks. Pick Dispenser in Machines, choose an output and turn it with Q.",
+    "Try a starburst inside a glass box, or draw with colored crystal to light up the shore.",
+  ]}],
+  ["aurora-ridge",{name:"Aurora Ridge",sky:auroraSky,build:auroraRidge,material:P.SALT,hints:[
+    "Salt the snow or erase the glass dam to release the upper lake.",
+    "Choose Cloud in Gases to paint more snow. Heat a cloud to make rain.",
+    "Try digging a channel to the lava pocket. Hot lava turns into basalt and flashes water into steam.",
+  ]}],
+  ["bloom-hollow",{name:"Bloom Hollow",sky:forestSky,build:bloomHollow,material:P.WATER,hints:[
+    "Water the soil beneath the mushrooms to grow flowers.",
+    "Seeds on mud sprout on their own. Leave room above the stalk for petals. Try planting some in the floating nursery.",
+    "Select Firefly in Life and turn down daylight in View to see the fireflies glow.",
+  ]}],
+]);
 const scenes = new Map([
-  ["falls","Cinder Falls"],
+  ...Array.from(landscapes,([id,land])=>[id,land.name]),
   ["blank","Empty sandbox"],
   ["tideworks","Tideworks"],
   ["poster","Original poster"],
@@ -555,7 +588,9 @@ function setupWorlds() {
   for (const [id,name] of [...scenes,...levelList.slice(1).map(l=>[l.id,l.name])]) {
     const b=choice(name,()=>startWorld(id));
     b.dataset.scene=id;
-    $(scenes.has(id)?"sceneList":"levelList").append(b);
+    const entry=levelList.find(l=>l.id===id);
+    b.title=(landscapes.get(id)?.hints ?? entry?.hints)?.[0] ?? name;
+    $(scenes.has(id)?"sceneList":entry.goal?"challengeList":"levelList").append(b);
   }
   const max=sim.gl.getParameter(sim.gl.MAX_TEXTURE_SIZE);
   for(const w of [256,384,512,768,1024,1280,1536,1792,2048,2560,3072,3840,4096,5120,6144,7680]) {
@@ -578,6 +613,7 @@ async function startWorld(id,file=null) {
   viewport.cancel();
   hideLivePanels();
   const next=levelList.find(l=>l.id===id)??sandbox;
+  const landscape=landscapes.get(id);
   try {
     let image;
     if(id==="poster"||id==="image") {
@@ -603,11 +639,11 @@ async function startWorld(id,file=null) {
       const [width,height]=$("resSelect").value.split("x").map(Number);
       let size={width,height};
       if(limited()) size=level.size;
-      else if(id==="falls" || id==="caverns") size={width:768,height:432};
+      else if(landscape || id==="caverns") size={width:768,height:432};
       else if(id==="tideworks") size={width:176,height:99};
       if(size.width!==sim.width || size.height!==sim.height)sim.setWorldSize(size.width,size.height);
       else sim.clear();
-      if(id==="falls") putCells(sim,cinderFalls());
+      if(landscape) putCells(sim,landscape.build());
       else if(id==="caverns") {
         sky=eveningSky();
         putCells(sim,caverns(sim.seed,sky));
@@ -633,13 +669,15 @@ async function startWorld(id,file=null) {
     complete=false;
     goalStable=0;
     lastGoal=-Infinity;
-    $("mission").hidden=isSandbox() && id!=="tideworks";
+    if(id==="file" && landscapes.has(loadedFile.display.landscape)) sim.board=loadedFile.display.landscape;
+    const scenery=landscapes.get(sim.board);
+    if(scenery) sky=scenery.sky();
     const hints = id==="tideworks" ? [
       "A liquid sensor controls the pumps. Trace the red signal, then follow the steam to the condenser.",
       "The spring at the top feeds both float switches. Each drives a pump through a pair of repeaters.",
       "The lower tank boils the water. A pressure sensor in the riser and level lamps on the right tell you what happens next.",
       "Try cutting the red wire or using the temperature view. Everything here is editable.",
-    ] : level.hints;
+    ] : scenery?.hints ?? level.hints;
     setText("levelHint",hints[0]??"");
     $("instructions").replaceChildren(...hints.map(text=>{
       const p=document.createElement("p");p.textContent=text;return p;
@@ -654,7 +692,7 @@ async function startWorld(id,file=null) {
     $("filter").value=-1;
     normalSize=level.brush;
     $("brushSize").value=normalSize;
-    $("sky").checked=id==="falls" || id==="caverns" || (id==="file" && loadedFile.display.sky);
+    $("sky").checked=Boolean(landscape) || id==="caverns" || (id==="file" && loadedFile.display.sky);
     if (id==="file") {
       if (loadedFile.display.caverns) {
         sim.board="caverns";
@@ -668,7 +706,7 @@ async function startWorld(id,file=null) {
     palette.limit(level.allowedPaintIds);
     direction=1;
     setTool("paint");
-    selectMaterial(id==="tideworks"?P.CIRCUIT_WIRE:level.material);
+    selectMaterial(id==="tideworks"?P.CIRCUIT_WIRE:landscape?.material ?? level.material);
     syncBrush();
     setView("material");
     updateView();
@@ -721,6 +759,13 @@ function brush(from,to) {
     cell.data=Number($("drainFilter").value);
     cell.flags=integer("sourceInterval",1,120);
   }
+  if(material===P.DISPENSER) {
+    cell.data=Number($("outputMaterial").value);
+    cell.flags|=(integer("dispenseRate",1,64)-1)<<2;
+  }
+  if(material===P.CLOUD) cell.initialTemp=Number($("cloudType").value);
+  if(isBurst()) cell.flags=Number($("starColor").value)<<5;
+  if(material===P.CRYSTAL) cell.flags=Number($("starColor").value);
   if(material===P.SPRING || material===P.VENT) cell.data=integer("sourceInterval",1,120);
   return cell;
 }
@@ -753,7 +798,7 @@ const controls = {
   blocked: pausing,
   tool:()=>tool,
   resizeBrush:changeBrush,
-  continuous:()=>speed.running && !checked("singlePaint") && budget===null && !isAgent() && !isDirectional(),
+  continuous:()=>speed.running && !checked("singlePaint") && budget===null && !isAgent() && !isDirectional() && !isBurst(),
   begin(mode,point) {
     if(mode==="pick") {
       const id=sim.readCell(point.x,point.y).id;

@@ -4,13 +4,13 @@ import { icon } from "./icons.js";
 
 const groups = {
   Favorites: [P.SAND,P.WATER,P.STONE,P.WOOD,P.PLANT,P.FIRE,P.OIL,P.LAVA,P.ICE,P.ACID,P.SMOKE,P.SPARK],
-  Powders: [P.SAND,P.DIRT,P.SALT,P.GRAVEL,P.POWDER],
-  Liquids: [P.WATER,P.OIL,P.LAVA,P.ACID,P.BRINE,P.MUD],
-  Solids: [P.STONE,P.WOOD,P.GLASS,P.ICE,P.BASALT,P.CRYSTAL,P.MOSS],
-  Gases: [P.STEAM,P.SMOKE,P.EMPTY],
-  Energy: [P.FIRE,P.SPARK,P.BATTERY,P.WIRE,P.HEATER,P.COOLER],
-  Life: [P.PLANT,P.MOSS,P.BOT,P.GLIDER],
-  Machines: [P.FAN,P.PUMP,P.SPRING,P.DRAIN,P.VENT,P.THERMOSTAT,P.PRESSURE_SENSOR,P.WATER_SENSOR],
+  Powders: [P.SAND,P.DIRT,P.SALT,P.SNOW,P.SEED,P.GRAVEL,P.POWDER],
+  Liquids: [P.WATER,P.OIL,P.LAVA,P.ACID,P.BRINE,P.MUD,P.MELTED_WAX],
+  Solids: [P.STONE,P.WOOD,P.GLASS,P.ICE,P.BASALT,P.CRYSTAL,P.MOSS,P.WAX,P.FUSE],
+  Gases: [P.STEAM,P.SMOKE,P.CLOUD,P.EMPTY],
+  Energy: [P.FIRE,P.SPARK,P.FUSE,P.FIREWORK,P.STAR,P.BATTERY,P.WIRE,P.HEATER,P.COOLER],
+  Life: [P.SEED,P.STEM,P.BLOOM,P.FIREFLY,P.PLANT,P.MOSS,P.BOT,P.GLIDER],
+  Machines: [P.DISPENSER,P.FAN,P.PUMP,P.SPRING,P.DRAIN,P.VENT,P.THERMOSTAT,P.PRESSURE_SENSOR,P.WATER_SENSOR],
   Circuits: [P.CIRCUIT_WIRE,P.CIRCUIT_POWER,P.CIRCUIT_LAMP,P.CIRCUIT_NOT,P.RELAY,P.CIRCUIT_CLOCK_E,P.CIRCUIT_TOGGLE_E],
 };
 
@@ -22,7 +22,7 @@ export const shortcuts = {
 
 export const info = {
   [P.EMPTY]:"Clears material under the brush. You can also right-drag.",
-  [P.SAND]:"Piles up, sinks through liquids, and slowly dissolves in acid.",
+  [P.SAND]:"Piles up, sinks through liquids and fuses into glass under intense heat.",
   [P.DIRT]:"Soil feeds roots and turns into mud on contact with water.",
   [P.GRAVEL]:"Heavy grains, also produced by fracturing glass.",
   [P.WATER]:"Freezes, boils and nourishes plants. Use Heat or Cool to change its phase.",
@@ -32,15 +32,15 @@ export const info = {
   [P.BASALT]:"Dark rock with lower thermal conductivity than stone.",
   [P.STONE]:"Immovable wall that conducts heat and blocks air.",
   [P.STEAM]:"Rises, builds pressure and condenses as it loses energy.",
-  [P.BRINE]:"Salt water conducts shock heating from charged wires.",
-  [P.SALT]:"Dissolves in water and stresses plants.",
+  [P.BRINE]:"Stays liquid in the cold. Boil it in an open pan to recover salt and steam.",
+  [P.SALT]:"Dissolves in water, thaws snow and ice into brine, and stresses plants.",
   [P.SMOKE]:"Rises, drifts in the wind and fades away.",
   [P.OIL]:"Floats on water and catches fire easily.",
   [P.FIRE]:"Ignites fuel and releases hot air. Water quenches it.",
   [P.SPARK]:"A brief pulse that charges metal wire.",
-  [P.LAVA]:"Ignites fuel and forms a crust of stone as it cools.",
+  [P.LAVA]:"Ignites fuel and slowly cools into stone. Water quenches hot lava into basalt and steam.",
   [P.POWDER]:"Fire, sparks or heat trigger a burst of pressure.",
-  [P.CRYSTAL]:"Solid, luminous and cool to the touch.",
+  [P.CRYSTAL]:"Choose a color to cast light without adding heat.",
   [P.PLANT]:"Branches in search of light, water and soil.",
   [P.MUD]:"Wet soil that dries back into dirt with heat.",
   [P.ICE]:"Absorbs heat before it melts into water.",
@@ -66,6 +66,18 @@ export const info = {
   [P.DRAIN]:"Removes a chosen fluid, or all fluids, at a set interval.",
   [P.SPRING]:"Continuously releases water in the selected direction.",
   [P.VENT]:"A permanent heat source that emits lava.",
+  [P.SNOW]:"Drifts down and floats on water. Try a fan, salt or heat.",
+  [P.CLOUD]:"Paint a rain or snow cloud. Heat or cool it to change what falls.",
+  [P.SEED]:"Water a seed on dirt, sand or moss. A seed on mud can sprout right away.",
+  [P.STEM]:"Grows a stalk with leaves and a flower. Leave space overhead.",
+  [P.BLOOM]:"Colorful petals grow at the tips of sprouts. They glow gently in the dark.",
+  [P.FIREFLY]:"Wanders through open air and pulses with golden light. Try lowering daylight.",
+  [P.FUSE]:"Light one end with fire, a spark or a powered wire. Each link burns for five ticks.",
+  [P.FIREWORK]:"Flies up and bursts into colored stars. Water snuffs it out.",
+  [P.STAR]:"Set off an instant burst of light. Solid walls stop the rays.",
+  [P.DISPENSER]:"Choose a material and interval. Rotate with Q to direct the stream.",
+  [P.WAX]:"A solid seal. Heat it until it melts, then let it cool to set it again.",
+  [P.MELTED_WAX]:"Floats, burns and hardens as it cools. Try pouring it into water.",
 };
 
 const keyNames = Object.fromEntries(Object.entries(shortcuts).map(([key,id])=>[id,key.toUpperCase()]));
@@ -91,6 +103,12 @@ function sprite(id) {
       [P.SMOKE]:["#4d5362","#6b7182","#9096a5","#adb2bf","#d9dfe4"],
       [P.PLANT]:["#1c6540","#289253","#4bba59","#85d64a","#c1ee7a"],
       [P.SPARK]:["#cd7421","#ffae23","#ffce3f","#ffe86f","#fffdd1"],
+      [P.SNOW]:["#2f639b","#689bd4","#8ec6ff","#c0eaff","#f6fdff"],
+      [P.FIREWORK]:["#632d47","#b64660","#f05b48","#ffb850","#fff0ab"],
+      [P.SEED]:["#6b3f27","#895124","#b97832","#edb35b","#ffdf8d"],
+      [P.FIREFLY]:["#364969","#85b4b0","#bded91","#ffdf50","#fff8ac"],
+      [P.WAX]:["#925832","#c98739","#ecac51","#ffda88","#fff2cf"],
+      [P.BLOOM]:["#8c3455","#ca4268","#f47499","#ffb2c5","#ffe4ce"],
     };
     const palette = shades[id] || [.57,.78,1,1.19,1.42].map((f,i) =>
       "rgb("+materials[id].color.map(c=>Math.round(c*f+(i-2)*12)).join(",")+")");
@@ -107,10 +125,41 @@ function sprite(id) {
         for(let x=left;x<=right;x++) paint(x,j+6,j===7?roll(2):x===left?4:x<7?roll(3)+2:roll(3)+1);
       }
       for(const [x,y] of [[6,1],[9,3],[4,5],[12,6],[6,4],[2,7],[13,8]])paint(x,y,3);
-    } else if ([P.WATER,P.OIL,P.ACID,P.BRINE,P.LAVA].includes(id)) {
+    } else if ([P.WATER,P.OIL,P.ACID,P.BRINE,P.LAVA,P.MELTED_WAX].includes(id)) {
       draw([".....33",".....33","....3332","....3322","...333222","..33332222",".3343222221",".3443222221","344322222211","344322222211","343222222111","133222221110",".1222221110","..11111100","....0000"],2,0);
       if (id===P.LAVA)draw(["...3....","..33..3.",".333.33.",".3433333","33443333","34444433",".344433."],4,6);
       if (id===P.ACID) {paint(2,3,3,2,2);paint(13,6,4);paint(11,1,2)}
+    } else if (id===P.SNOW) {
+      draw([".......3","....3..4..3",".....3.4.3","..3...343...3","..43...4...34","...43..4..34",".3..4334334..3","344444444444443",".3..4334334..3","...43..4..34","..43...4...34","..3...343...3",".....3.4.3","....3..4..3",".......3"],0,0);
+    } else if (id===P.CLOUD) {
+      draw(["....44444","...4333334","..433333334",".343332223344","43333222222234","43222222222221",".222222211111","..1111111111"],1,1);
+      for (let x=3;x<=13;x+=4) {
+        paint(x,10,"#59bdff",1,2);
+        paint(x-1,12,"#269df2",1,2);
+      }
+    } else if (id===P.SEED) {
+      draw([".........32",".......3332",".....443332","...44333221","..443332221",".4433322211","3433322211","333222111","22221110",".111100","..000"],2,3);
+      paint(10,1,"#97db67",5,2);
+    } else if (id===P.STEM) {
+      draw(["......3",".....433","......32",".......2..34444",".......2.433332",".444...2333321","343332.22221",".3322222","..122212","....1122",".......2",".......1","......11"],0,1);
+      paint(3,14,"#b27846",10,1);
+    } else if (id===P.BLOOM) {
+      draw([".....3333","....433332","....433332","..33.3221.33",".433321123332","433332..233322","33221....12221","12221....12210",".12222..22210","...32222222","..4332112222","..3321..1221","...11....11"],1,1);
+      paint(6,6,"#ffbf30",4,4);paint(7,6,"#fff395",2,2);
+    } else if (id===P.FIREFLY) {
+      draw(["..1.......1","...1.....1","....00000","...0400040","11.0000000.11","2110000000112","2221000001222",".22233333222","..134444431","...3444443","...2344432","....23332",".....222"],1,1);
+    } else if (id===P.FIREWORK) {
+      draw(["..........22","........2222",".......22112","......221112",".....424422","....244442","...222442","..412222..1","..12221..11","..012..1111","...0..1111","..0","33.4","3.4"],1,1);
+    } else if (id===P.STAR) {
+      for(let k=0;k<12;k++) for(let r=2;r<=7;r++) {
+        const a=k*Math.PI/6;
+        paint(8+Math.round(Math.cos(a)*r),8+Math.round(Math.sin(a)*r),k%3===0?"#ffc653":r===7?4:2);
+      }
+      paint(7,7,4,3,3);
+    } else if (id===P.FUSE) {
+      draw([".........4",".......3.4.3","........343","......3444443","........343",".......2.4.3","....2321.4","...2321","...31","..32",".23","232","21"],1,1);
+    } else if (id===P.WAX) {
+      draw(["....000","....010","..4444444",".433333334","43444444332","34333222321","23333222321","23132222211","23112222211","23112222211","22112222211","12222222111",".111111111"],2,1);
     } else if (id===P.FIRE) {
       draw(["......2","......22",".....222",".....2222","....22222..2","..2.233222.2","..22233322222",".222233333222",".222333333321","1223333433321","1223333443321","1123334443321",".12234444321.","..122344321..","....11221...."],1,0);
     } else if (id===P.SPARK) {
@@ -138,6 +187,7 @@ function sprite(id) {
           [P.CIRCUIT_NOT]:["4.....","44....","444.44","444.44","44....","4....."],
           [P.CIRCUIT_LAMP]:[".4444.","444444","444444",".4444.","..33..","..22.."],
           [P.PUMP]:["...4..","...44.","444444","444444","...44.","...4.."],
+          [P.DISPENSER]:["444444",".4444.","..44..","..44..","......",".4..4."],
           [P.BOT]:["......","44..44","44..44","......",".4444.","......"],
           [P.BATTERY]:["..33..","..33..","333333","333333","..33..","..33.."],
         };

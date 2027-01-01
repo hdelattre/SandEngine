@@ -110,6 +110,18 @@
         </label>
         <label id="drainWrap">Drain <select id="drainFilter"></select></label>
         <label id="intervalWrap">Interval <input type="number" id="sourceInterval" min="1" max="120" value="1"> ticks</label>
+        <label id="outputWrap">Output <select id="outputMaterial"></select></label>
+        <label id="dispenseWrap">Every <input type="number" id="dispenseRate" min="1" max="64" value="48"> ticks</label>
+        <label id="cloudWrap">Cloud
+          <select id="cloudType"><option value="128">Rain</option><option value="78">Snow</option></select>
+        </label>
+        <label id="colorWrap">Color
+          <select id="starColor">
+            <option value="0">Surprise me</option><option value="1">Cherry</option><option value="2">Sky</option>
+            <option value="3">Pink</option><option value="4">Mint</option><option value="5">Violet</option>
+            <option value="6">Tangerine</option><option value="7">Gold</option>
+          </select>
+        </label>
         <label id="trailWrap">Trail <select id="agentPaintSelect"></select></label>
         <label id="drillWrap"><input id="agentDrill" type="checkbox">Drill</label>
       </div>
@@ -164,7 +176,8 @@
       <label>Seed <input id="terrainSeed" type="number" min="1" max="999999" value="4207"></label>
       <button id="roll" data-icon="reset" title="Random seed"></button><button id="generate">Generate</button>
     </div>
-    <h3>Experiments &amp; challenges</h3><div id="levelList" class="choices"></div>
+    <h3>Challenges</h3><div id="challengeList" class="choices"></div>
+    <h3>Experiments</h3><div id="levelList" class="choices"></div>
     <p>Opening a world replaces this one. Save first to keep your work.</p>
   </dialog>
   <dialog id="picker">

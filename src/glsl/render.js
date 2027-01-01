@@ -1,6 +1,6 @@
 import { IDS, THERMAL } from "./common.js";
 
-import { SURFACES } from "./lighting.js";
+import { SURFACES, TINTS } from "./lighting.js";
 
 export const RENDER_FRAG = `#version 300 es
 precision highp float;
@@ -31,6 +31,7 @@ out vec4 outColor;
 #endif
 
 ${IDS}
+${TINTS}
 const float TAU = 6.28318530718;
 
 vec3 hsv2rgb(vec3 c) {
@@ -79,6 +80,11 @@ vec3 shadeMaterial(uint id, uint temp, uint data, uint meta) {
   vec3 shaded = base;
   shaded = mix(shaded, warm, clamp(heat, 0.0, 1.0) * 0.35);
   shaded = mix(shaded, cool, clamp(-heat, 0.0, 1.0) * 0.25);
+  if (id==P_STAR) return starColor(meta>>5u)*clamp(float(data)/15.,.22,1.);
+  if (id==P_CRYSTAL && meta!=0u) return starColor(meta);
+  if (id==P_BLOOM) return petal(meta);
+  if (id==P_FIREFLY) return shaded*(.46+.54*pulse(data));
+  if (id==P_FUSE && data!=0u) return vec3(1.,.92,.47);
 
   if (
     id == P_CIRCUIT_WIRE ||
@@ -122,10 +128,8 @@ float massFromId(uint id) {
   // A simple mass proxy for relief shading.
   // Exclude gases/energy so piles feel "heavier" than smoke/steam/flame.
   if (id == P_EMPTY) return 0.0;
-  if (id == 8u) return 0.0;  // FIRE
-  if (id == 9u) return 0.0;  // SMOKE
-  if (id == 10u) return 0.0; // STEAM
-  if (id == 17u) return 0.0; // SPARK
+  if (id==P_FIRE || id==P_SMOKE || id==P_STEAM || id==P_SPARK ||
+      id==P_STAR || id==P_FIREWORK || id==P_FIREFLY || id==P_CLOUD) return 0.0;
   return 1.0;
 }
 
